@@ -266,4 +266,4 @@ def test_jobs_com_o_segredo_rodam(client: TestClient, store: InMemoryStore) -> N
     r = client.post("/jobs/refresh-rankings", headers={"X-Jobs-Secret": "segredo"})
 
     assert r.status_code == 200
-    assert r.json() == {"squads": 1}
+    assert r.json() == {"squads": 1, "scienceWins": 0}

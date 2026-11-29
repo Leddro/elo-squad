@@ -133,6 +133,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.services = build_services(http, settings, store, notifier=notifier)
         app.state.token_verifier = FirebaseTokenVerifier(fb_app)
         app.state.jobs_secret = settings.jobs_secret.get_secret_value() if settings.jobs_secret else None
+        if isinstance(store, FirestoreStore):
+            from firebase_admin import firestore_async
+
+            from app.science.bonus import run_with
+
+            db = firestore_async.client(fb_app)
+            app.state.bonus_job = lambda: run_with(http, settings, db)
         yield
     # Ao sair do `async with`, as conexões são fechadas (servidor desligando).
 
@@ -281,8 +288,16 @@ _JOBS = [Depends(require_jobs_secret)]
 
 
 @app.post("/jobs/refresh-rankings", dependencies=_JOBS, include_in_schema=False)
-async def job_refresh_rankings(services: ServicesDep) -> dict[str, int]:
-    return {"squads": await services.ranking.refresh()}
+async def job_refresh_rankings(request: Request, services: ServicesDep) -> dict[str, int]:
+    """Bônus das Ciências e depois o ranking. Um disparador externo chama esta
+    rota a cada hora (o agendamento do GitHub Actions pula horários)."""
+    wins = 0
+    if (bonus_job := getattr(request.app.state, "bonus_job", None)) is not None:
+        try:
+            wins = await bonus_job()
+        except Exception:  # o ranking (PDL) atualiza mesmo se o bônus falhar
+            logger.exception("Bônus das Ciências falhou")
+    return {"squads": await services.ranking.refresh(), "scienceWins": wins}
 
 
 @app.post("/jobs/close-week", dependencies=_JOBS, include_in_schema=False)

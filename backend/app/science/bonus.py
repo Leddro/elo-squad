@@ -175,6 +175,16 @@ class FirestoreBonusStore:
         await ref.set({"matches": kept | matches})
 
 
+async def run_with(http: httpx.AsyncClient, settings: Any, db: Any) -> int:
+    """Uma rodada com as dependências de verdade (proxy ou linha de comando)."""
+    static = StaticData(http)
+    catalog = ItemCatalog.from_ddragon(await static.items((await static.versions())[0]))
+    riot = ScienceRiot(http, settings.riot_api_key.get_secret_value())
+    wins = await run(riot, FirestoreBonusStore(db), catalog, settings.riot_region, datetime.now(UTC))
+    logger.info("Bônus: %d vitórias com Ciência · pedidos %d", wins, riot.calls)
+    return wins
+
+
 async def _main() -> int:
     from firebase_admin import firestore_async
 
@@ -185,13 +195,8 @@ async def _main() -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = get_settings()
     fb_app, _, _ = _firebase(settings)
-    store = FirestoreBonusStore(firestore_async.client(fb_app))
     async with httpx.AsyncClient(timeout=20) as http:
-        static = StaticData(http)
-        catalog = ItemCatalog.from_ddragon(await static.items((await static.versions())[0]))
-        riot = ScienceRiot(http, settings.riot_api_key.get_secret_value())
-        wins = await run(riot, store, catalog, settings.riot_region, datetime.now(UTC))
-    logger.info("Bônus: %d vitórias com Ciência · pedidos %d", wins, riot.calls)
+        await run_with(http, settings, firestore_async.client(fb_app))
     return 0
 
 
