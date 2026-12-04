@@ -28,12 +28,11 @@ import httpx
 
 from app.errors import NotFoundError, UpstreamError
 from app.science.aggregate import Aggregator
-from app.science.curated import load_curated
 from app.science.extract import champion_games, extract_build, match_bans
 from app.science.items import ItemCatalog
 from app.science.patch_diff import PatchChanges, diff_champions, diff_items
 from app.science.riot import PLATFORMS, BadRequestError, KeyRejectedError, ScienceRiot
-from app.science.scoring import PREVIEW_FILL, ROLE_NAMES, pick_sciences
+from app.science.scoring import ROLE_NAMES, pick_sciences
 from app.science.store import Monochamp, ScienceStore
 
 logger = logging.getLogger("science")
@@ -231,8 +230,8 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
     patches = [_patch(current), _patch(previous)]
     sciences = pick_sciences(
         await store.list_builds(patches), await store.list_champions(patches), changes, catalog,
-        {cid: c["name"] for cid, c in by_id.items()}, fill_to=PREVIEW_FILL,
-        ban_matches=await store.ban_matches(patches), curated=load_curated(),
+        {cid: c["name"] for cid, c in by_id.items()},
+        ban_matches=await store.ban_matches(patches),
     )
 
     def item(item_id: int) -> dict[str, Any]:

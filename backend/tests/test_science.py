@@ -167,18 +167,22 @@ def test_poucas_partidas_ou_perdendo_nao_entra() -> None:
     assert pick_sciences([ap_mid(20, 8)], [baseline()], PatchChanges(), CATALOG, names) == []
 
 
-def test_previa_completa_a_lista_depois_das_ciencias() -> None:
+def test_build_comum_nao_entra_mesmo_ganhando_muito() -> None:
+    names = {MALPHITE: "Malphite"}
+    comum = BuildStats("16.23", MALPHITE, "TOP", (3068, 3075), 40, 30)  # rota e itens do dia a dia
+    assert pick_sciences([comum], [baseline()], PatchChanges(), CATALOG, names) == []
+
+
+def test_so_ciencias_de_verdade_sem_completar_a_lista() -> None:
     names = {MALPHITE: "Malphite"}
     comum = BuildStats("16.23", MALPHITE, "TOP", (3068, 3075), 40, 30)
     poucas = ap_mid(5, 5, core=(6653, 3157))
     builds = [ap_mid(12, 9), comum, poucas, ap_mid(20, 8, core=(3089, 6653))]
 
-    sciences = pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, names, fill_to=3)
+    [science] = pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, names)
 
-    assert [3089, 3157] in [s.items[:2] for s in sciences]  # a Ciência de verdade entra
-    assert len(sciences) == 3                     # a comum e a de poucas partidas completam
-    assert all(s.games != 20 for s in sciences)   # perdendo continua de fora
-    assert len(pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, names, fill_to=1)) == 1
+    assert science.items[:2] == [3089, 3157] and science.games == 12
+    assert (science.source, science.win_rate_basis) == (None, "build")
 
 
 def test_tier_pelo_win_pick_e_ban_rate() -> None:
@@ -281,7 +285,7 @@ def match_start(i: int) -> int:
     return int(NOW.timestamp()) - (5 - i) * 3600
 
 
-def riot_transport(key_ok: bool = True) -> httpx.MockTransport:
+def riot_transport(key_ok: bool = True, empty_timeline: str | None = None) -> httpx.MockTransport:
     recent = int(NOW.timestamp() * 1000)
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -308,6 +312,8 @@ def riot_transport(key_ok: bool = True) -> httpx.MockTransport:
             # 5 partidas, uma por hora até agora; a Riot manda da mais nova para a mais antiga
             return httpx.Response(200, json=[f"BR1_{i}" for i in reversed(range(5)) if match_start(i) >= since])
         if path.endswith("/timeline"):
+            if empty_timeline and f"/{empty_timeline}/" in path:
+                return httpx.Response(200, content=b"")  # a Riot às vezes manda 200 sem corpo
             return httpx.Response(200, json=make_timeline("mono", AP_PURCHASES, SKILLS))
         if "/lol/match/v5/matches/" in path:
             match_id = path.rsplit("/", 1)[1]
@@ -324,9 +330,9 @@ async def no_sleep(_: float) -> None:
     return None
 
 
-def collect(store: InMemoryScienceStore, key_ok: bool = True) -> Any:
+def collect(store: InMemoryScienceStore, key_ok: bool = True, empty_timeline: str | None = None) -> Any:
     async def scenario() -> Any:
-        async with httpx.AsyncClient(transport=riot_transport(key_ok)) as http:
+        async with httpx.AsyncClient(transport=riot_transport(key_ok, empty_timeline)) as http:
             riot = ScienceRiot(http, "RGAPI-teste", sleep=no_sleep)
             return await run(riot, store, FakeStatic(), NOW, 60, platforms={"br1": "americas"})
 
@@ -347,7 +353,7 @@ def test_coleta_encontra_o_monochamp_grava_e_publica() -> None:
     assert store.patches["16.23"].champions == {MALPHITE: 1}  # +20 de vida
     published = store.published
     assert published is not None and published["patch"] == "16.23"
-    [build] = [b for b in published["builds"] if b["source"] is None]  # sem as curadas
+    [build] = published["builds"]
     assert build["title"] == "Malphite AP no Mid"
     assert build["roleName"] == "Mid"
     assert [i["name"] for i in build["items"]] == ["Capuz da Morte", "Ampulheta de Zhonya", "Tormento de Liandry"]
@@ -367,6 +373,16 @@ def test_coleta_continua_de_onde_parou_sem_repetir() -> None:
 
     again = collect(store)
     assert (again.matches, again.samples) == (0, 0)
+
+
+def test_resposta_vazia_da_riot_pula_a_partida_e_segue() -> None:
+    store = InMemoryScienceStore()
+
+    report = collect(store, empty_timeline="BR1_2")
+
+    assert (report.matches, report.samples) == (5, 4)  # só a BR1_2 fica sem build
+    assert len(report.errors) == 1 and "BR1_2" in report.errors[0]
+    assert store.published is not None
 
 
 def test_quem_esta_ha_mais_tempo_sem_ler_vem_primeiro() -> None:
@@ -402,7 +418,7 @@ def test_chave_recusada_para_mas_publica_o_que_tem() -> None:
     report = collect(store, key_ok=False)
 
     assert report.key_rejected
-    assert store.published is not None and len([b for b in store.published["builds"] if b["source"] is None]) == 1
+    assert store.published is not None and len(store.published["builds"]) == 1
 
 
 def test_agregador_soma_por_build() -> None:
@@ -415,37 +431,3 @@ def test_agregador_soma_por_build() -> None:
 
     [stats] = agg.builds.values()
     assert (stats.games, stats.wins, stats.thirds[6653], stats.boots[3020]) == (2, 2, 2, 2)
-
-
-# ---------- Ciências curadas (vídeos) ----------
-
-def test_curadas_usam_a_build_o_campeao_ou_o_video_para_a_taxa() -> None:
-    from app.science.curated import curated_sciences
-
-    data = {"source": "Mylon", "builds": [
-        {"championId": MALPHITE, "role": "MIDDLE", "title": "A", "items": [3089, 3157], "boots": None, "video": "x1"},
-        {"championId": JINX, "role": "BOTTOM", "title": "B", "items": [3031, 3089], "boots": None, "video": "x2"},
-        {"championId": 1, "role": "TOP", "title": "C", "items": [3068, 3075], "boots": None, "video": "x3",
-         "videoWinRate": 0.76},
-        {"championId": 2, "role": "TOP", "title": "D", "items": [3068, 3075], "boots": None, "video": "x4"},
-    ]}
-    build = BuildStats("16.23", MALPHITE, "MIDDLE", (3089, 3157), games=10, wins=7)
-    jinx = ChampionStats("16.23", JINX, games=40, wins=22)
-
-    a, b, c, d = curated_sciences(data, [build], {JINX: jinx}, base_matches=100, ban_matches=0)
-
-    assert (a.games, a.wins, a.win_rate_basis) == (10, 7, "build")
-    assert (b.games, b.wins, b.win_rate_basis) == (40, 22, "champion")
-    assert (c.wins / c.games, c.win_rate_basis) == (0.75, "video")  # 15 de 20
-    assert (d.games, d.win_rate_basis) == (0, "none")
-    assert a.source == "Mylon" and a.video_url == "https://www.youtube.com/watch?v=x1"
-
-
-def test_lista_curada_do_repositorio_e_valida() -> None:
-    from app.science.curated import load_curated
-
-    data = load_curated()
-    assert data["builds"]
-    for b in data["builds"]:
-        assert b["role"] in ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
-        assert 2 <= len(b["items"]) <= 3 and b["video"]

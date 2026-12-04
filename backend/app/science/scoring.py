@@ -22,11 +22,6 @@ PATCH_WEIGHT = 0.01          # por ponto de buff/nerf
 MAX_PATCH_BONUS = 0.05
 MAX_PER_CHAMPION = 3
 MAX_SCIENCES = 60
-# Enquanto há poucos dados, completa a lista até PREVIEW_FILL com as melhores
-# builds que ganham, mesmo sem serem incomuns ou com poucas partidas. As
-# Ciências de verdade vêm sempre antes e, com o tempo, tomam o lugar delas.
-PREVIEW_FILL = 20
-PREVIEW_MIN_GAMES = 3
 
 ROLE_NAMES = {"TOP": "Top", "JUNGLE": "Selva", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Suporte"}
 _ROLE_PHRASE = {"TOP": "no Top", "JUNGLE": "na Selva", "MIDDLE": "no Mid", "BOTTOM": "no Bot", "UTILITY": "de Suporte"}
@@ -47,9 +42,11 @@ class Science:
     pick_rate: float = 0.0  # partidas do campeão nesta rota / partidas da base
     ban_rate: float = 0.0   # partidas em que o campeão foi banido / partidas com bans contados
     tier: str = "C"
-    source: str | None = None     # quem criou (Ciência curada de vídeo); None = coleta
+    # Campos do contrato que o app lê (eram das Ciências curadas de vídeo, que
+    # saíram): toda Ciência vem da coleta e a taxa é sempre a da build.
+    source: str | None = None
     video_url: str | None = None
-    win_rate_basis: str = "build"  # build | champion | video | none
+    win_rate_basis: str = "build"
 
 
 # Tier: posição relativa entre as Ciências publicadas, pela nota que junta
@@ -137,27 +134,23 @@ def pick_sciences(
     changes: PatchChanges,
     catalog: ItemCatalog,
     champion_names: dict[int, str],
-    fill_to: int = 0,
     ban_matches: int = 0,
-    curated: dict | None = None,
 ) -> list[Science]:
-    """fill_to > 0 completa a lista com builds "prévia" (ver PREVIEW_FILL).
+    """Só entram builds incomuns que ganham, com amostra mínima (sem prévia).
     Devolve já com tier e ordenada pelo tier (ver assign_tiers)."""
     by_champion = _merge_by_champion(champions)
     # Cada partida da base tem 10 jogadores (menos os sem rota, raros).
     base_matches = max(sum(c.games for c in by_champion.values()) / 10, 1)
-    candidates: list[tuple[Science, bool]] = []
-    previews: list[tuple[Science, bool]] = []
+    candidates: list[Science] = []
     for build in _merge_by_build(builds):
         champ = by_champion.get(build.champion_id)
-        if build.games < PREVIEW_MIN_GAMES or champ is None or champ.games < MIN_CHAMPION_GAMES:
+        if build.games < MIN_GAMES or champ is None or champ.games < MIN_CHAMPION_GAMES:
             continue
         if build.wins / build.games < MIN_WINRATE:
             continue
         off_role = champ.roles[build.role] / champ.games < OFF_ROLE_SHARE
         off_build = min(champ.items[i] for i in build.core) / champ.games < OFF_BUILD_SHARE
-        strict = build.games >= MIN_GAMES and (off_role or off_build)
-        if not strict and not fill_to:
+        if not (off_role or off_build):
             continue
 
         items = list(build.core)
@@ -181,19 +174,13 @@ def pick_sciences(
             pick_rate=champ.roles[build.role] / base_matches,
             ban_rate=champ.bans / ban_matches if ban_matches else 0.0,
         )
-        (candidates if strict else previews).append((science, off_role))
+        candidates.append(science)
 
-    candidates.sort(key=lambda c: c[0].score, reverse=True)
-    previews.sort(key=lambda c: c[0].score, reverse=True)
-    strict_count = len(candidates)
-    if strict_count < fill_to:
-        candidates += previews
+    candidates.sort(key=lambda s: s.score, reverse=True)
     picked: list[Science] = []
     per_champion: Counter[int] = Counter()
     titles: set[str] = set()
-    for index, (science, _) in enumerate(candidates):
-        if index >= strict_count and len(picked) >= fill_to:
-            break
+    for science in candidates:
         if per_champion[science.champion_id] >= MAX_PER_CHAMPION:
             continue
         if science.title in titles:  # mesmo título no mesmo campeão: diferencia pelo 1º item
@@ -204,10 +191,6 @@ def pick_sciences(
         picked.append(science)
         if len(picked) == MAX_SCIENCES:
             break
-    if curated:
-        from app.science.curated import curated_sciences
-
-        picked += curated_sciences(curated, builds, by_champion, base_matches, ban_matches)
     return assign_tiers(picked)
 
 
