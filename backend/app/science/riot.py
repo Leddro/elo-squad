@@ -140,5 +140,8 @@ class ScienceRiot:
                 continue
             if status >= 400:
                 raise UpstreamError(f"Riot respondeu {status} em {path}")
-            return response.json()
+            try:
+                return response.json()
+            except ValueError as e:  # já veio 200 com corpo vazio ou cortado
+                raise UpstreamError(f"Resposta inválida da Riot em {path}") from e
         raise UpstreamError(f"Riot não respondeu após {MAX_RETRIES} tentativas: {path}")
