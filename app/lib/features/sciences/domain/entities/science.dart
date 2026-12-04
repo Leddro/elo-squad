@@ -15,6 +15,9 @@ abstract class SciencesBoard with _$SciencesBoard {
 @freezed
 abstract class ScienceBuild with _$ScienceBuild {
   const factory ScienceBuild({
+    /// Estável entre publicações (campeão, rota e 2 primeiros itens): a tela
+    /// de detalhe abre por ele.
+    required String id,
     required String title, // "Malphite AP no Mid"
     required String championName,
     required String? championIconUrl,
@@ -32,7 +35,36 @@ abstract class ScienceBuild with _$ScienceBuild {
     String? source,
     String? videoUrl,
     @Default(WinRateBasis.build) WinRateBasis winRateBasis,
+
+    /// Runa principal mais usada na build (vem antes da página completa).
+    ScienceRune? keystone,
+
+    /// Página de runas mais usada na build; null enquanto a coleta não juntou.
+    RunePage? runes,
   }) = _ScienceBuild;
+}
+
+@freezed
+abstract class ScienceRune with _$ScienceRune {
+  const factory ScienceRune({
+    required int id,
+    required String name,
+    required String? iconUrl,
+  }) = _ScienceRune;
+}
+
+/// Página de runas: árvore principal (4, a 1ª é a principal), secundária (2)
+/// e os 3 fragmentos.
+@freezed
+abstract class RunePage with _$RunePage {
+  const factory RunePage({
+    required ScienceRune primaryStyle,
+    required List<ScienceRune> primary,
+    required ScienceRune secondaryStyle,
+    required List<ScienceRune> secondary,
+    required List<ScienceRune> shards,
+    @Default(0) int games, // partidas da build com esta página
+  }) = _RunePage;
 }
 
 /// Tier da Ciência, do melhor (S) para o pior (D).

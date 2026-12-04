@@ -36,6 +36,7 @@ abstract class ScienceBuildDto with _$ScienceBuildDto {
   const ScienceBuildDto._();
 
   const factory ScienceBuildDto({
+    String? id, // publicações antigas não têm
     required String title,
     required String championName,
     required String? championIconUrl,
@@ -53,6 +54,8 @@ abstract class ScienceBuildDto with _$ScienceBuildDto {
     String? source,
     String? videoUrl,
     String? winRateBasis,
+    ScienceRuneDto? keystone,
+    RunePageDto? runes,
   }) = _ScienceBuildDto;
 
   factory ScienceBuildDto.fromJson(Json json) =>
@@ -62,6 +65,9 @@ abstract class ScienceBuildDto with _$ScienceBuildDto {
     final role = ScienceRole.fromRiot(this.role);
     if (role == null) return null;
     return ScienceBuild(
+      id:
+          id ??
+          '$championName-${this.role}-${items.map((i) => i.id).join('-')}',
       title: title,
       championName: championName,
       championIconUrl: championIconUrl,
@@ -78,6 +84,8 @@ abstract class ScienceBuildDto with _$ScienceBuildDto {
       source: source,
       videoUrl: videoUrl,
       winRateBasis: WinRateBasis.fromWire(winRateBasis),
+      keystone: keystone?.toEntity(),
+      runes: runes?.toEntity(),
     );
   }
 }
@@ -95,4 +103,44 @@ abstract class ScienceItemDto with _$ScienceItemDto {
   factory ScienceItemDto.fromJson(Json json) => _$ScienceItemDtoFromJson(json);
 
   ScienceItem toEntity() => ScienceItem(id: id, name: name, iconUrl: iconUrl);
+}
+
+@freezed
+abstract class ScienceRuneDto with _$ScienceRuneDto {
+  const ScienceRuneDto._();
+
+  const factory ScienceRuneDto({
+    required int id,
+    required String name,
+    required String? iconUrl,
+  }) = _ScienceRuneDto;
+
+  factory ScienceRuneDto.fromJson(Json json) => _$ScienceRuneDtoFromJson(json);
+
+  ScienceRune toEntity() => ScienceRune(id: id, name: name, iconUrl: iconUrl);
+}
+
+@freezed
+abstract class RunePageDto with _$RunePageDto {
+  const RunePageDto._();
+
+  const factory RunePageDto({
+    required ScienceRuneDto primaryStyle,
+    required List<ScienceRuneDto> primary,
+    required ScienceRuneDto secondaryStyle,
+    required List<ScienceRuneDto> secondary,
+    required List<ScienceRuneDto> shards,
+    @Default(0) int games,
+  }) = _RunePageDto;
+
+  factory RunePageDto.fromJson(Json json) => _$RunePageDtoFromJson(json);
+
+  RunePage toEntity() => RunePage(
+    primaryStyle: primaryStyle.toEntity(),
+    primary: [for (final r in primary) r.toEntity()],
+    secondaryStyle: secondaryStyle.toEntity(),
+    secondary: [for (final r in secondary) r.toEntity()],
+    shards: [for (final r in shards) r.toEntity()],
+    games: games,
+  );
 }

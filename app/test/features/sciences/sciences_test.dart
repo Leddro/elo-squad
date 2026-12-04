@@ -18,6 +18,7 @@ ScienceBuild science(
   ScienceRole role, {
   ScienceTier tier = ScienceTier.c,
 }) => ScienceBuild(
+  id: '${champion}_${role.name}',
   title: title,
   championName: champion,
   championIconUrl: null,
@@ -31,6 +32,30 @@ ScienceBuild science(
   winRate: 0.75,
   pickRate: 0.042,
   banRate: 0.31,
+);
+
+ScienceRune rune(int id, String name) =>
+    ScienceRune(id: id, name: name, iconUrl: null);
+
+final cometPage = RunePage(
+  primaryStyle: rune(8200, 'Feitiçaria'),
+  primary: [
+    rune(8229, 'Cometa Arcano'),
+    rune(8226, 'Faixa de Fluxo de Mana'),
+    rune(8210, 'Transcendência'),
+    rune(8237, 'Chamuscar'),
+  ],
+  secondaryStyle: rune(8300, 'Inspiração'),
+  secondary: [
+    rune(8345, 'Entrega de Biscoitos'),
+    rune(8347, 'Perspicácia Cósmica'),
+  ],
+  shards: [
+    rune(5008, 'Força Adaptativa'),
+    rune(5008, 'Força Adaptativa'),
+    rune(5001, 'Escalamento de Vida'),
+  ],
+  games: 9,
 );
 
 SciencesBoard board() => SciencesBoard(
@@ -127,6 +152,73 @@ void main() {
     expect(find.text('52,0%'), findsOneWidget);
   });
 
+  testWidgets('tocar na Ciência abre a build com as runas', (tester) async {
+    final malphite = science(
+      'Malphite AP no Mid',
+      'Malphite',
+      ScienceRole.middle,
+    ).copyWith(keystone: rune(8229, 'Cometa Arcano'), runes: cometPage);
+    await openSciences(
+      tester,
+      FakeScienceRepository(
+        board: SciencesBoard(
+          patch: '16.23',
+          updatedAt: DateTime.now(),
+          builds: [malphite],
+        ),
+      ),
+    );
+    expect(find.text('Cometa Arcano'), findsOneWidget); // rodapé do card
+
+    await tester.tap(find.text('Ver build'));
+    await pumpFrames(tester);
+
+    expect(find.text('Build'), findsOneWidget);
+    expect(find.text('Malphite AP no Mid'), findsOneWidget);
+    expect(find.text('Feitiçaria'), findsOneWidget);
+    expect(find.text('Cometa Arcano'), findsOneWidget);
+    expect(find.text('Chamuscar'), findsOneWidget);
+    expect(find.text('Inspiração'), findsOneWidget);
+    expect(find.text('Perspicácia Cósmica'), findsOneWidget);
+    expect(find.text('Força Adaptativa'), findsNWidgets(2));
+    expect(find.text('Escalamento de Vida'), findsOneWidget);
+    expect(
+      find.text('Página usada em 9 de 12 partidas desta build.'),
+      findsOneWidget,
+    );
+    await tester.scrollUntilVisible(find.text('Botas'), 200);
+    expect(find.text('1º'), findsOneWidget);
+    expect(find.text('Capuz da Morte'), findsOneWidget);
+    expect(find.text('Sapatos do Feiticeiro'), findsOneWidget);
+  });
+
+  testWidgets('sem a página completa: mostra a runa principal e explica', (
+    tester,
+  ) async {
+    final malphite = science(
+      'Malphite AP no Mid',
+      'Malphite',
+      ScienceRole.middle,
+    ).copyWith(keystone: rune(8229, 'Cometa Arcano'));
+    await openSciences(
+      tester,
+      FakeScienceRepository(
+        board: SciencesBoard(
+          patch: '16.23',
+          updatedAt: DateTime.now(),
+          builds: [malphite],
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Malphite AP no Mid'));
+    await pumpFrames(tester);
+
+    expect(find.text('Build'), findsOneWidget);
+    expect(find.text('Cometa Arcano'), findsOneWidget);
+    expect(find.textContaining('A página completa aparece'), findsOneWidget);
+  });
+
   testWidgets('sem nada publicado: explica', (tester) async {
     await openSciences(tester, FakeScienceRepository());
     expect(find.text('Nenhuma ciência ainda'), findsOneWidget);
@@ -161,6 +253,29 @@ void main() {
       'winRate': 0.75,
       'pickRate': 0.04,
       'banRate': 0,
+      'id': '54_${role}_3089_3157',
+      'keystone': {'id': 8229, 'name': 'Cometa Arcano', 'iconUrl': null},
+      'runes': {
+        'primaryStyle': {
+          'id': 8200,
+          'name': 'Feitiçaria',
+          'iconUrl': 'https://x/s.png',
+        },
+        'primary': [
+          for (final id in [8229, 8226, 8210, 8237])
+            {'id': id, 'name': 'r$id', 'iconUrl': null},
+        ],
+        'secondaryStyle': {'id': 8300, 'name': 'Inspiração', 'iconUrl': null},
+        'secondary': [
+          for (final id in [8345, 8347])
+            {'id': id, 'name': 'r$id', 'iconUrl': null},
+        ],
+        'shards': [
+          for (final id in [5008, 5008, 5001])
+            {'id': id, 'name': 'f$id', 'iconUrl': null},
+        ],
+        'games': 7,
+      },
     };
     await db.collection('sciences').doc('current').set({
       'patch': '16.23',
@@ -179,7 +294,49 @@ void main() {
     expect(result.builds.single.tier, ScienceTier.a);
     expect(result.builds.single.winRate, 0.75);
     expect(result.builds.single.banRate, 0);
+    final read = result.builds.single;
+    expect(read.id, '54_MIDDLE_3089_3157');
+    expect(read.keystone?.name, 'Cometa Arcano');
+    expect(read.runes?.primaryStyle.name, 'Feitiçaria');
+    expect(read.runes?.primary.map((r) => r.id), [8229, 8226, 8210, 8237]);
+    expect(read.runes?.secondary, hasLength(2));
+    expect(read.runes?.shards.last.id, 5001);
+    expect(read.runes?.games, 7);
   });
+
+  test(
+    'publicação antiga, sem id nem runas: id montado e runas nulas',
+    () async {
+      final db = FakeFirebaseFirestore();
+      await db.collection('sciences').doc('current').set({
+        'patch': '16.23',
+        'updatedAt': Timestamp.fromDate(DateTime.utc(2026, 11, 26, 9)),
+        'builds': [
+          {
+            'championName': 'Malphite',
+            'championIconUrl': null,
+            'role': 'MIDDLE',
+            'title': 'Malphite AP no Mid',
+            'items': [
+              {'id': 3089, 'name': 'Capuz da Morte', 'iconUrl': null},
+              {'id': 3157, 'name': 'Ampulheta de Zhonya', 'iconUrl': null},
+            ],
+            'boots': null,
+            'skills': '',
+            'maxOrder': '',
+          },
+        ],
+      });
+
+      final build = (await ScienceRepositoryImpl(
+        db,
+      ).watchCurrent().first)!.builds.single;
+
+      expect(build.id, 'Malphite-MIDDLE-3089-3157');
+      expect(build.keystone, isNull);
+      expect(build.runes, isNull);
+    },
+  );
 
   test('documento ausente: null', () async {
     final result = await ScienceRepositoryImpl(FakeFirebaseFirestore())

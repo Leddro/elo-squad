@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/auth/data/auth_providers.dart';
 import '../../features/auth/domain/entities/app_user.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
+import '../../features/sciences/presentation/pages/science_detail_page.dart';
 import '../../features/sciences/presentation/pages/sciences_page.dart';
 import '../../features/squads/presentation/pages/link_riot_id_page.dart';
 import '../../features/squads/presentation/pages/squad_detail_page.dart';
@@ -20,6 +21,7 @@ abstract final class Routes {
   static const home = 'home';
   static const profile = 'profile';
   static const sciences = 'sciences';
+  static const science = 'science';
   static const squads = 'squads';
   static const squad = 'squad';
   static const linkRiotId = 'linkRiotId';
@@ -103,6 +105,15 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path: '/sciences',
                 name: Routes.sciences,
                 builder: (_, _) => const SciencesPage(),
+                routes: [
+                  GoRoute(
+                    path: ':scienceId',
+                    name: Routes.science,
+                    builder: (_, state) => ScienceDetailPage(
+                      scienceId: state.pathParameters['scienceId']!,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
