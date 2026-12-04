@@ -32,6 +32,7 @@ class BuildStats:
     boots: Counter[int] = field(default_factory=Counter)
     skills: Counter[str] = field(default_factory=Counter)    # ordem das habilidades
     keystones: Counter[int] = field(default_factory=Counter)
+    runes: Counter[str] = field(default_factory=Counter)      # página de runas inteira
 
     @property
     def key(self) -> str:
@@ -44,6 +45,7 @@ class BuildStats:
         self.boots.update(other.boots)
         self.skills.update(other.skills)
         self.keystones.update(other.keystones)
+        self.runes.update(other.runes)
 
 
 @dataclass(slots=True)
@@ -95,6 +97,8 @@ class Aggregator:
             stats.skills[s.skills] += 1
         if s.keystone is not None:
             stats.keystones[s.keystone] += 1
+        if s.runes is not None:
+            stats.runes[s.runes] += 1
         self.samples += 1
 
     def add_champion_game(self, g: ChampionGame) -> None:

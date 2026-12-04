@@ -120,7 +120,7 @@ class FirestoreScienceStore:
                 "patch": b.patch, "championId": b.champion_id, "role": b.role, "core": list(b.core),
                 "games": Increment(b.games), "wins": Increment(b.wins),
                 "thirds": inc(b.thirds), "boots": inc(b.boots), "skills": inc(b.skills),
-                "keystones": inc(b.keystones),
+                "keystones": inc(b.keystones), "runes": inc(b.runes),
             }))
         for c in agg.champions.values():
             writes.append((self._db.collection(CHAMPIONS).document(c.key), {
@@ -156,6 +156,7 @@ class FirestoreScienceStore:
                 Counter({int(k): v for k, v in d.get("boots", {}).items()}),
                 Counter(d.get("skills", {})),
                 Counter({int(k): v for k, v in d.get("keystones", {}).items()}),
+                Counter(d.get("runes", {})),
             ))
         return out
 

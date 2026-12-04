@@ -47,6 +47,9 @@ class Science:
     source: str | None = None
     video_url: str | None = None
     win_rate_basis: str = "build"
+    keystone: int | None = None   # runa principal mais usada na build
+    runes: str | None = None      # página de runas mais usada (runes.page_key)
+    runes_games: int = 0          # partidas da build com essa página
 
 
 # Tier: posição relativa entre as Ciências publicadas, pela nota que junta
@@ -173,6 +176,9 @@ def pick_sciences(
             score=wilson_lower_bound(build.wins, build.games) + _patch_bonus(build, items, changes),
             pick_rate=champ.roles[build.role] / base_matches,
             ban_rate=champ.bans / ban_matches if ban_matches else 0.0,
+            keystone=build.keystones.most_common(1)[0][0] if build.keystones else None,
+            runes=page[0] if (page := _top(build.runes)) else None,
+            runes_games=page[1] if page else 0,
         )
         candidates.append(science)
 
@@ -192,6 +198,10 @@ def pick_sciences(
         if len(picked) == MAX_SCIENCES:
             break
     return assign_tiers(picked)
+
+
+def _top(counter: Counter[str]) -> tuple[str, int] | None:
+    return counter.most_common(1)[0] if counter else None
 
 
 def _typical_skills(skills: Counter[str]) -> str:

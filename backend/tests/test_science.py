@@ -41,12 +41,34 @@ ITEMS: dict[str, Any] = {
 }
 CATALOG = ItemCatalog.from_ddragon(ITEMS)
 
+# Página de runas como vem na match-v5: Cometa + Inspiração, fragmentos AP/AP/vida.
+PERKS = {
+    "statPerks": {"offense": 5008, "flex": 5008, "defense": 5001},
+    "styles": [
+        {"style": 8200, "selections": [{"perk": p} for p in (8229, 8226, 8210, 8237)]},
+        {"style": 8300, "selections": [{"perk": p} for p in (8345, 8347)]},
+    ],
+}
+PAGE = "8200-8229-8226-8210-8237_8300-8345-8347_5008-5008-5001"
+RUNES_JSON = [
+    {"id": 8200, "name": "Feitiçaria", "icon": "perk-images/Styles/7202_Sorcery.png", "slots": [
+        {"runes": [{"id": 8229, "name": "Cometa Arcano", "icon": "perk-images/Styles/Sorcery/ArcaneComet/ArcaneComet.png"}]},
+        {"runes": [{"id": 8226, "name": "Faixa de Fluxo de Mana", "icon": "a.png"}]},
+        {"runes": [{"id": 8210, "name": "Transcendência", "icon": "b.png"}]},
+        {"runes": [{"id": 8237, "name": "Chamuscar", "icon": "c.png"}]},
+    ]},
+    {"id": 8300, "name": "Inspiração", "icon": "perk-images/Styles/7203_Whimsy.png", "slots": [
+        {"runes": [{"id": 8345, "name": "Entrega de Biscoitos", "icon": "d.png"},
+                   {"id": 8347, "name": "Perspicácia Cósmica", "icon": "e.png"}]},
+    ]},
+]
+
 
 def player(puuid: str, champion: int, role: str, win: bool, final: list[int], pid: int = 1) -> dict[str, Any]:
     finals = (final + [0] * 7)[:7]
     return {"puuid": puuid, "participantId": pid, "championId": champion, "teamPosition": role, "win": win,
             "gameEndedInEarlySurrender": False,
-            "perks": {"styles": [{"selections": [{"perk": 8229}]}]},
+            "perks": PERKS,
             **{f"item{i}": finals[i] for i in range(7)}}
 
 
@@ -275,6 +297,9 @@ class FakeStatic(StaticData):
     async def items(self, version: str) -> dict[str, Any]:
         return ITEMS
 
+    async def runes(self, version: str) -> list[dict[str, Any]]:
+        return RUNES_JSON
+
     async def champions_full(self, version: str) -> dict[str, Any]:
         hp = 620 if version == "16.23.1" else 600
         return {"Malphite": {"key": "54", "id": "Malphite", "name": "Malphite", "stats": {"hp": hp}, "spells": []}}
@@ -360,6 +385,16 @@ def test_coleta_encontra_o_monochamp_grava_e_publica() -> None:
     assert build["boots"]["name"] == "Sapatos do Feiticeiro"
     assert build["skills"] == SKILLS and build["maxOrder"] == "Q > E > W"
     assert build["championIconUrl"].endswith("/img/champion/Malphite.png")
+    assert build["id"] == f"{MALPHITE}_MIDDLE_3089_3157"
+    assert build["keystone"]["name"] == "Cometa Arcano"
+    runes = build["runes"]
+    assert runes["games"] == 5  # as 4 sementes antigas não tinham a página
+    assert runes["primaryStyle"]["name"] == "Feitiçaria"
+    assert [r["name"] for r in runes["primary"]] == ["Cometa Arcano", "Faixa de Fluxo de Mana", "Transcendência",
+                                                     "Chamuscar"]
+    assert [r["name"] for r in runes["secondary"]] == ["Entrega de Biscoitos", "Perspicácia Cósmica"]
+    assert [r["name"] for r in runes["shards"]] == ["Força Adaptativa", "Força Adaptativa", "Escalamento de Vida"]
+    assert runes["primary"][0]["iconUrl"].endswith("/cdn/img/perk-images/Styles/Sorcery/ArcaneComet/ArcaneComet.png")
 
 
 def test_coleta_continua_de_onde_parou_sem_repetir() -> None:
@@ -431,3 +466,36 @@ def test_agregador_soma_por_build() -> None:
 
     [stats] = agg.builds.values()
     assert (stats.games, stats.wins, stats.thirds[6653], stats.boots[3020]) == (2, 2, 2, 2)
+
+
+# ---------- Runas ----------
+
+def test_pagina_de_runas_vira_chave() -> None:
+    from app.science.runes import page_key
+
+    assert page_key(PERKS) == PAGE
+    assert page_key({"styles": [{"style": 8200, "selections": [{"perk": 8229}]}]}) is None  # incompleta
+    assert page_key(None) is None
+
+
+def test_build_guarda_a_pagina_mais_usada() -> None:
+    match = make_match("BR1_1", [player("eu", MALPHITE, "MIDDLE", True, [])])
+    sample = extract_build(match, make_timeline("eu", AP_PURCHASES, SKILLS), "eu", CATALOG)
+    assert sample is not None and sample.runes == PAGE
+
+    agg = Aggregator()
+    agg.add_sample(sample)
+    agg.add_sample(sample)
+    [stats] = agg.builds.values()
+    assert stats.runes == Counter({PAGE: 2})
+
+
+def test_catalogo_de_runas_monta_a_pagina() -> None:
+    from app.science.runes import RuneCatalog
+
+    page = RuneCatalog.from_ddragon(RUNES_JSON).page_json(PAGE, games=7)
+    assert page is not None and page["games"] == 7
+    assert page["secondaryStyle"]["name"] == "Inspiração"
+    assert page["shards"][2]["iconUrl"].endswith("/statmods/statmodshealthplusicon.png")
+    assert RuneCatalog.from_ddragon(RUNES_JSON).page_json("lixo", games=1) is None
+    assert RuneCatalog.from_ddragon([]).get(9999).name == "9999"  # runa nova: não quebra

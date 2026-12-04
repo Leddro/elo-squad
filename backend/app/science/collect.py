@@ -31,6 +31,7 @@ from app.science.aggregate import Aggregator
 from app.science.extract import champion_games, extract_build, match_bans
 from app.science.items import ItemCatalog
 from app.science.patch_diff import PatchChanges, diff_champions, diff_items
+from app.science.runes import RuneCatalog
 from app.science.riot import PLATFORMS, BadRequestError, KeyRejectedError, ScienceRiot
 from app.science.scoring import ROLE_NAMES, pick_sciences
 from app.science.store import Monochamp, ScienceStore
@@ -99,6 +100,9 @@ class StaticData:
 
     async def champions_full(self, version: str) -> dict[str, Any]:
         return (await self._json(f"/cdn/{version}/data/{LANGUAGE}/championFull.json"))["data"]
+
+    async def runes(self, version: str) -> list[dict[str, Any]]:
+        return await self._json(f"/cdn/{version}/data/{LANGUAGE}/runesReforged.json")
 
 
 def is_monochamp(masteries: list[dict[str, Any]], now: datetime) -> bool:
@@ -226,6 +230,7 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
     await store.save_patch_changes(_patch(current), changes)
 
     catalog = ItemCatalog.from_ddragon(new_items)
+    rune_catalog = RuneCatalog.from_ddragon(await static.runes(current))
     by_id = {int(c["key"]): c for c in new_champs.values()}
     patches = [_patch(current), _patch(previous)]
     sciences = pick_sciences(
@@ -244,6 +249,8 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
         "updatedAt": now,
         "builds": [
             {
+                # Id estável da build (sem o patch): a tela de detalhe do app abre por ele.
+                "id": f"{s.champion_id}_{s.role}_{s.items[0]}_{s.items[1]}",
                 "championId": s.champion_id,
                 "championName": by_id[s.champion_id]["name"] if s.champion_id in by_id else "?",
                 "championIconUrl": (
@@ -266,6 +273,8 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
                 "source": s.source,
                 "videoUrl": s.video_url,
                 "winRateBasis": s.win_rate_basis,
+                "keystone": rune_catalog.get(s.keystone).to_json() if s.keystone else None,
+                "runes": rune_catalog.page_json(s.runes, s.runes_games) if s.runes else None,
             }
             for s in sciences
         ],

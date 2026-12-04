@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.science.items import ItemCatalog
+from app.science.runes import page_key
 
 RANKED_SOLO = 420
 MIN_DURATION_S = 15 * 60  # partidas curtas (remake, rendição cedo) não dizem nada da build
@@ -23,6 +24,7 @@ class BuildSample:
     boots: int | None        # botas de 2º nível
     skills: str              # ordem das habilidades, ex.: "QEWQQRQEQEREEWWRWW"
     keystone: int | None
+    runes: str | None = None  # página inteira (ver runes.page_key)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +105,7 @@ def extract_build(
         boots=boots,
         skills="".join(skills[:MAX_LEVEL]),
         keystone=keystone,
+        runes=page_key(player.get("perks")),
     )
 
 
