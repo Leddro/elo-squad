@@ -1,7 +1,7 @@
 """Contadores das builds e dos campeões (o que vai para o Firestore).
 
-A coleta soma tudo em memória (Aggregator) e grava só os INCREMENTOS no fim,
-um documento por build ou campeão tocado. Assim nenhuma partida bruta é
+A coleta soma tudo em memória (Aggregator) e grava só no fim: as builds num bloco
+por campeão (packing.py) e os campeões por incremento. Assim nenhuma partida bruta é
 guardada, e as escritas ficam na cota gratuita do Firestore.
 """
 

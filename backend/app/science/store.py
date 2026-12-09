@@ -4,7 +4,7 @@
   scienceMeta/collector            última coleta (ponto de partida de quem não tem progresso)
   scienceProgress/{plataforma}     até onde as partidas de cada monochamp foram lidas
   scienceSeen/{região}             partidas já contadas na base (não contar duas vezes)
-  scienceBuilds/{patch_campeão_rota_item1_item2}   contadores da build
+  scienceBuildPacks/{patch_campeão}   as builds do campeão, comprimidas (ver packing.py)
   scienceChampions/{patch_campeão}  base de comparação (rotas e itens de todos)
   sciencePatches/{patch}           buffs e nerfs detectados (uso interno)
   sciences/current                 o que o app mostra (ÚNICO documento legível)
@@ -15,12 +15,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
-from app.science.aggregate import Aggregator, BuildStats, ChampionStats
+from app.science.aggregate import Aggregator, BuildStats, ChampionStats, champion_key
+from app.science.packing import merge_builds, pack, unpack
 from app.science.patch_diff import PatchChanges
 
 MONOCHAMPS = "scienceMonochamps"
 META = "scienceMeta"
-BUILDS = "scienceBuilds"
+BUILDS = "scienceBuildPacks"
 CHAMPIONS = "scienceChampions"
 PATCHES = "sciencePatches"
 PUBLISHED = "sciences"
@@ -29,9 +30,6 @@ SEEN = "scienceSeen"          # scienceSeen/{região}: partidas já contadas (ú
 TOTALS = "scienceTotals"      # scienceTotals/{patch}: partidas com os bans contados
 HISTORY = "scienceHistory"    # scienceHistory/{AAAAMMDDTHHMM}: cada publicação (para o bônus dos squads)
 HISTORY_DAYS = 40
-# Uma Ciência pede 8 partidas somando 2 patches: em algum deles, 4. Ler só essas
-# economiza a cota diária de leituras do Firestore (a maioria tem 1 ou 2).
-MIN_STORED_GAMES = 4
 _BATCH = 400  # o Firestore aceita até 500 operações por lote
 
 
@@ -124,13 +122,6 @@ class FirestoreScienceStore:
             return {k: Increment(v) for k, v in _str_keys(counter).items()}
 
         writes: list[tuple[Any, dict[str, Any]]] = []
-        for b in agg.builds.values():
-            writes.append((self._db.collection(BUILDS).document(b.key), {
-                "patch": b.patch, "championId": b.champion_id, "role": b.role, "core": list(b.core),
-                "games": Increment(b.games), "wins": Increment(b.wins),
-                "thirds": inc(b.thirds), "boots": inc(b.boots), "skills": inc(b.skills),
-                "keystones": inc(b.keystones), "runes": inc(b.runes),
-            }))
         for c in agg.champions.values():
             writes.append((self._db.collection(CHAMPIONS).document(c.key), {
                 "patch": c.patch, "championId": c.champion_id,
@@ -144,6 +135,7 @@ class FirestoreScienceStore:
             for ref, data in writes[start:start + _BATCH]:
                 batch.set(ref, _without_empty_maps(data), merge=True)  # merge + Increment: soma ao que já existe
             await batch.commit()
+        await self.add_builds(list(agg.builds.values()))
         # set sem merge: substitui o mapa inteiro (já vem podado pela coleta)
         for platform, since in progress.items():
             await self._db.collection(PROGRESS).document(platform).set({"since": since})
@@ -151,25 +143,26 @@ class FirestoreScienceStore:
             await self._db.collection(SEEN).document(region).set({"matches": matches})
         await self._db.collection(META).document("collector").set({"cursor": cursor}, merge=True)
 
+    async def add_builds(self, builds: list[BuildStats]) -> None:
+        """Soma as builds aos blocos gravados (lê, soma e regrava). Só uma coleta
+        roda por vez (concurrency do workflow), então não há disputa."""
+        groups: dict[tuple[str, int], list[BuildStats]] = {}
+        for b in builds:
+            groups.setdefault((b.patch, b.champion_id), []).append(b)
+        for (patch, champion_id), new in groups.items():
+            ref = self._db.collection(BUILDS).document(champion_key(patch, champion_id))
+            snap = await ref.get()
+            saved = unpack(patch, champion_id, snap.to_dict()["data"]) if snap.exists else []
+            await ref.set({"patch": patch, "championId": champion_id, "data": pack(merge_builds(saved, new))})
+
     async def list_builds(self, patches: list[str]) -> list[BuildStats]:
         from google.cloud.firestore_v1.base_query import FieldFilter
 
-        # O patch é filtrado aqui: junto na consulta, exigiria um índice composto.
-        query = self._db.collection(BUILDS).where(filter=FieldFilter("games", ">=", MIN_STORED_GAMES))
+        query = self._db.collection(BUILDS).where(filter=FieldFilter("patch", "in", patches))
         out: list[BuildStats] = []
         async for snap in query.stream():
             d = snap.to_dict()
-            if d["patch"] not in patches:
-                continue
-            out.append(BuildStats(
-                d["patch"], d["championId"], d["role"], (d["core"][0], d["core"][1]),
-                d.get("games", 0), d.get("wins", 0),
-                Counter({int(k): v for k, v in d.get("thirds", {}).items()}),
-                Counter({int(k): v for k, v in d.get("boots", {}).items()}),
-                Counter(d.get("skills", {})),
-                Counter({int(k): v for k, v in d.get("keystones", {}).items()}),
-                Counter(d.get("runes", {})),
-            ))
+            out += unpack(d["patch"], d["championId"], d["data"])
         return out
 
     async def list_champions(self, patches: list[str]) -> list[ChampionStats]:

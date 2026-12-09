@@ -1,6 +1,6 @@
 """Quais builds viram Ciência, em que ordem, e o título de cada uma.
 
-Ciência = build de monochamp de elite que é INCOMUM (rota fora do padrão do
+Ciência = build das partidas de elite que é INCOMUM (rota fora do padrão do
 campeão, ou sem nenhum dos itens principais dele) e que GANHA (limite inferior de Wilson do winrate, que
 desconta amostras pequenas). Buffs no patch dão um empurrão pequeno.
 """

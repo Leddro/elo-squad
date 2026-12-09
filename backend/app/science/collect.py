@@ -5,8 +5,9 @@
 1. Monochamps: Desafiante e Grão-Mestre de cada plataforma cuja maestria
    no campeão principal é muito maior que no segundo (refeito a cada 7 dias).
 2. Partidas: as ranqueadas de cada monochamp desde onde a leitura dele parou
-   (quem está há mais tempo sem ler vem primeiro). Da partida sai a base de comparação (os 10 jogadores); da linha
-   do tempo, a build do monochamp, se ele estava no campeão principal.
+   (quem está há mais tempo sem ler vem primeiro). Da partida sai a base de
+   comparação e, da linha do tempo, a build: as duas dos 10 jogadores. Os
+   monochamps são só o caminho até as partidas de elite.
 3. Grava os contadores, compara o patch atual com o anterior e publica
    `sciences/current`.
 
@@ -189,22 +190,22 @@ async def _harvest(
             if stop():
                 report.out_of_time = True
                 return
+            if match_id in seen:  # já lida por outro monochamp da mesma partida
+                progress.since[mono.puuid] = max(progress.since.get(mono.puuid, 0), seen[match_id] + 1)
+                continue
             try:
                 match = await riot.match(region, match_id)
                 started = match["info"].get("gameStartTimestamp", 0) // 1000
-                if match_id not in seen:  # a base de comparação conta cada partida uma vez
-                    seen[match_id] = started or progress.now
-                    report.matches += 1
-                    for game in champion_games(match, catalog):
-                        agg.add_champion_game(game)
-                    if bans := match_bans(match):
-                        agg.add_bans(*bans)
+                seen[match_id] = started or progress.now
+                report.matches += 1
+                for game in champion_games(match, catalog):
+                    agg.add_champion_game(game)
+                if bans := match_bans(match):
+                    agg.add_bans(*bans)
                 if started:
                     progress.since[mono.puuid] = started + 1
-                player = next((p for p in match["info"]["participants"] if p["puuid"] == mono.puuid), None)
-                if player is None or player["championId"] != mono.champion_id:
-                    continue
-                sample = extract_build(match, await riot.timeline(region, match_id), mono.puuid, catalog)
+                timeline = await riot.timeline(region, match_id)
+                samples = [extract_build(match, timeline, p["puuid"], catalog) for p in match["info"]["participants"]]
             except NotFoundError:
                 continue
             except KeyRejectedError:
@@ -212,8 +213,9 @@ async def _harvest(
             except UpstreamError as e:
                 report.errors.append(str(e))
                 continue
-            if sample is not None:
-                agg.add_sample(sample)
+            for sample in samples:
+                if sample is not None:
+                    agg.add_sample(sample)
         progress.since[mono.puuid] = progress.now  # leu tudo até agora
 
 

@@ -8,9 +8,10 @@ from typing import Any
 import httpx
 
 from app.science.aggregate import Aggregator, BuildStats, ChampionStats
-from app.science.collect import StaticData, harvest_order, is_monochamp, run
+from app.science.collect import Progress, Report, StaticData, _harvest, harvest_order, is_monochamp, run
 from app.science.extract import champion_games, extract_build, match_bans
 from app.science.items import ItemCatalog
+from app.science.packing import merge_builds, pack, unpack
 from app.science.patch_diff import PatchChanges, diff_champions, diff_items
 from app.science.riot import RateLimiter, ScienceRiot
 from app.science.scoring import Science, assign_tiers, max_order, pick_sciences, wilson_lower_bound
@@ -432,7 +433,7 @@ def test_partida_ja_contada_nao_entra_de_novo_na_base() -> None:
 
     report = collect(store)
 
-    assert (report.matches, report.samples) == (0, 5)  # a build dele conta; a base não
+    assert (report.matches, report.samples) == (0, 0)
 
 
 def test_troca_de_chave_refaz_a_lista_de_monochamps() -> None:
@@ -533,3 +534,36 @@ def test_item_que_evolui_nao_conta_como_raro() -> None:
 def test_mapa_vazio_nao_vai_para_o_firestore() -> None:
     # No set(merge=True), um {} apagaria as rotas já gravadas do campeão.
     assert _without_empty_maps({"bans": 1, "roles": {}, "items": {"1": 2}}) == {"bans": 1, "items": {"1": 2}}
+
+
+def test_bloco_de_builds_guarda_e_soma() -> None:
+    saved = BuildStats("16.23", MALPHITE, "MIDDLE", (3089, 3157), 4, 3, Counter({6653: 4}), Counter({3020: 4}),
+                       Counter({SKILLS: 4}), Counter({8229: 4}), Counter({PAGE: 4}))
+    assert unpack("16.23", MALPHITE, pack([saved])) == [saved]
+
+    outra = ap_mid(1, 0, core=(3157, 3089))
+    merged = {b.core: b for b in merge_builds([saved], [ap_mid(2, 1), outra])}
+    assert (merged[3089, 3157].games, merged[3089, 3157].wins) == (6, 4)
+    assert merged[3157, 3089].games == 1
+
+
+def test_coleta_conta_a_build_dos_outros_jogadores() -> None:
+    class FakeRiot:
+        async def ranked_match_ids(self, *_: Any) -> list[str]:
+            return ["BR1_9"]
+
+        async def match(self, *_: Any) -> dict[str, Any]:
+            return make_match("BR1_9", [player("mono", MALPHITE, "MIDDLE", True, []),
+                                        player("outro", JINX, "BOTTOM", False, [], pid=2)])
+
+        async def timeline(self, *_: Any) -> dict[str, Any]:
+            return make_timeline("outro", AP_PURCHASES, SKILLS)
+
+    agg, report = Aggregator(), Report()
+    progress = Progress(now=100, fallback=0, oldest=0)
+    players = [Monochamp("mono", MALPHITE), Monochamp("outro", JINX)]  # os dois na mesma partida
+    asyncio.run(_harvest(FakeRiot(), "americas", players, progress, agg, CATALOG, report, lambda: False))
+
+    jinx = next(b for b in agg.builds.values() if b.champion_id == JINX)
+    assert jinx.core == (3089, 3157) and jinx.games == 1  # a partida repetida não conta duas vezes
+    assert report.matches == 1
