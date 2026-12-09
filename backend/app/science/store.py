@@ -29,6 +29,9 @@ SEEN = "scienceSeen"          # scienceSeen/{região}: partidas já contadas (ú
 TOTALS = "scienceTotals"      # scienceTotals/{patch}: partidas com os bans contados
 HISTORY = "scienceHistory"    # scienceHistory/{AAAAMMDDTHHMM}: cada publicação (para o bônus dos squads)
 HISTORY_DAYS = 40
+# Uma Ciência pede 8 partidas somando 2 patches: em algum deles, 4. Ler só essas
+# economiza a cota diária de leituras do Firestore (a maioria tem 1 ou 2).
+MIN_STORED_GAMES = 4
 _BATCH = 400  # o Firestore aceita até 500 operações por lote
 
 
@@ -71,6 +74,12 @@ class ScienceStore(Protocol):
     async def save_patch_changes(self, patch: str, changes: PatchChanges) -> None: ...
 
     async def publish(self, document: dict[str, Any]) -> None: ...
+
+
+def _without_empty_maps(data: dict[str, Any]) -> dict[str, Any]:
+    """No set(merge=True), um mapa vazio SUBSTITUI o mapa gravado (apaga tudo).
+    Ex.: campeão só banido na coleta, sem nenhuma partida, perdia rotas e itens."""
+    return {k: v for k, v in data.items() if v != {}}
 
 
 def _str_keys(counter: Counter[Any]) -> dict[str, int]:
@@ -133,7 +142,7 @@ class FirestoreScienceStore:
         for start in range(0, len(writes), _BATCH):
             batch = self._db.batch()
             for ref, data in writes[start:start + _BATCH]:
-                batch.set(ref, data, merge=True)  # merge + Increment: soma ao que já existe
+                batch.set(ref, _without_empty_maps(data), merge=True)  # merge + Increment: soma ao que já existe
             await batch.commit()
         # set sem merge: substitui o mapa inteiro (já vem podado pela coleta)
         for platform, since in progress.items():
@@ -145,10 +154,13 @@ class FirestoreScienceStore:
     async def list_builds(self, patches: list[str]) -> list[BuildStats]:
         from google.cloud.firestore_v1.base_query import FieldFilter
 
-        query = self._db.collection(BUILDS).where(filter=FieldFilter("patch", "in", patches))
+        # O patch é filtrado aqui: junto na consulta, exigiria um índice composto.
+        query = self._db.collection(BUILDS).where(filter=FieldFilter("games", ">=", MIN_STORED_GAMES))
         out: list[BuildStats] = []
         async for snap in query.stream():
             d = snap.to_dict()
+            if d["patch"] not in patches:
+                continue
             out.append(BuildStats(
                 d["patch"], d["championId"], d["role"], (d["core"][0], d["core"][1]),
                 d.get("games", 0), d.get("wins", 0),

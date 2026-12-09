@@ -14,7 +14,7 @@ from app.science.items import ItemCatalog
 from app.science.patch_diff import PatchChanges, diff_champions, diff_items
 from app.science.riot import RateLimiter, ScienceRiot
 from app.science.scoring import Science, assign_tiers, max_order, pick_sciences, wilson_lower_bound
-from app.science.store import Monochamp
+from app.science.store import Monochamp, _without_empty_maps
 from fake_science_store import InMemoryScienceStore
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
@@ -499,3 +499,37 @@ def test_catalogo_de_runas_monta_a_pagina() -> None:
     assert page["shards"][2]["iconUrl"].endswith("/statmods/statmodshealthplusicon.png")
     assert RuneCatalog.from_ddragon(RUNES_JSON).page_json("lixo", games=1) is None
     assert RuneCatalog.from_ddragon([]).get(9999).name == "9999"  # runa nova: não quebra
+
+
+def test_trocar_so_um_item_da_build_principal_nao_e_ciencia() -> None:
+    names = {MALPHITE: "Malphite"}
+    # 3068 (80%) é item principal; 3157 (8%) é só uma adaptação à partida.
+    adaptada = BuildStats("16.23", MALPHITE, "TOP", (3068, 3157), 40, 30)
+    ap_top = BuildStats("16.23", MALPHITE, "TOP", (3089, 3157), 40, 30)
+    assert pick_sciences([adaptada], [baseline()], PatchChanges(), CATALOG, names) == []
+    assert len(pick_sciences([ap_top], [baseline()], PatchChanges(), CATALOG, names)) == 1
+
+
+def test_base_zerada_pela_metade_nao_deixa_a_build_comum_parecer_rara() -> None:
+    base = baseline()
+    base.games = 2000  # só 100 partidas têm rota e itens registrados
+    comum = BuildStats("16.23", MALPHITE, "TOP", (3068, 3075), 40, 30)
+    assert pick_sciences([comum], [base], PatchChanges(), CATALOG, {MALPHITE: "Malphite"}) == []
+    sem_base = ChampionStats("16.23", MALPHITE, 2000, 1000)
+    assert pick_sciences([comum], [sem_base], PatchChanges(), CATALOG, {MALPHITE: "Malphite"}) == []
+
+
+def test_item_que_evolui_nao_conta_como_raro() -> None:
+    catalog = ItemCatalog.from_ddragon({
+        **ITEMS,
+        "3004": item("Manamune", 2900, ["Damage", "Mana"]),
+        "3042": item("Muramana", 2900, ["Damage", "Mana"], specialRecipe=3004),
+    })
+    build = BuildStats("16.23", MALPHITE, "TOP", (3004, 3089), 40, 30)
+    assert catalog.evolves(3004) and not catalog.evolves(3089)
+    assert pick_sciences([build], [baseline()], PatchChanges(), catalog, {MALPHITE: "Malphite"}) == []
+
+
+def test_mapa_vazio_nao_vai_para_o_firestore() -> None:
+    # No set(merge=True), um {} apagaria as rotas já gravadas do campeão.
+    assert _without_empty_maps({"bans": 1, "roles": {}, "items": {"1": 2}}) == {"bans": 1, "items": {"1": 2}}

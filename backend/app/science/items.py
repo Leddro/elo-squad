@@ -17,6 +17,7 @@ class Item:
     tags: frozenset[str]
     completed: bool          # item lendário (fim de árvore)
     boots_tier2: int | None  # botas: a versão de 2º nível (as de 3º viram a de 2º)
+    evolves: bool = False    # vira outro item sozinho (Manamune → Muramana)
 
 
 class ItemCatalog:
@@ -28,6 +29,8 @@ class ItemCatalog:
         """`data` = item.json["data"] do Data Dragon (chave = id em texto)."""
         raw = {int(k): v for k, v in data.items()}
         items: dict[int, Item] = {}
+        # O item evoluído aponta para o original em specialRecipe.
+        evolving = {it["specialRecipe"] for it in raw.values() if it.get("specialRecipe")}
         for item_id, it in raw.items():
             if not it.get("maps", {}).get(SUMMONERS_RIFT) or not it.get("gold", {}).get("purchasable"):
                 continue
@@ -42,7 +45,7 @@ class ItemCatalog:
                 and gold >= MIN_COMPLETED_GOLD
                 and not tags & {"Consumable", "Trinket"}
             )
-            items[item_id] = Item(item_id, it["name"], gold, tags, completed, boots)
+            items[item_id] = Item(item_id, it["name"], gold, tags, completed, boots, item_id in evolving)
         return cls(items)
 
     def get(self, item_id: int) -> Item | None:
@@ -51,6 +54,10 @@ class ItemCatalog:
     def is_completed(self, item_id: int) -> bool:
         item = self._items.get(item_id)
         return item is not None and item.completed
+
+    def evolves(self, item_id: int) -> bool:
+        item = self._items.get(item_id)
+        return item is not None and item.evolves
 
     def boots_tier2(self, item_id: int) -> int | None:
         item = self._items.get(item_id)

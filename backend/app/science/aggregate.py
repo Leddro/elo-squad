@@ -62,6 +62,12 @@ class ChampionStats:
     def key(self) -> str:
         return champion_key(self.patch, self.champion_id)
 
+    @property
+    def sample(self) -> int:
+        """Partidas com rota e itens registrados. É o denominador das frequências:
+        em dados antigos, `roles` e `items` foram zerados sem zerar `games`."""
+        return sum(self.roles.values())
+
     def merge(self, other: "ChampionStats") -> None:
         self.games += other.games
         self.wins += other.wins

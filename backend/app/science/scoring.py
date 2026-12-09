@@ -1,7 +1,7 @@
 """Quais builds viram Ciência, em que ordem, e o título de cada uma.
 
-Ciência = build de monochamp de elite que é INCOMUM (rota ou itens fora do
-padrão do campeão) e que GANHA (limite inferior de Wilson do winrate, que
+Ciência = build de monochamp de elite que é INCOMUM (rota fora do padrão do
+campeão, ou sem nenhum dos itens principais dele) e que GANHA (limite inferior de Wilson do winrate, que
 desconta amostras pequenas). Buffs no patch dão um empurrão pequeno.
 """
 
@@ -17,6 +17,7 @@ MIN_GAMES = 8                # partidas mínimas da build
 MIN_CHAMPION_GAMES = 30      # abaixo disso não dá para dizer o que é "comum" no campeão
 OFF_ROLE_SHARE = 0.15        # rota em menos de 15% das partidas do campeão
 OFF_BUILD_SHARE = 0.15       # item em menos de 15% das partidas do campeão
+STAPLE_SHARE = 0.30          # item em 30% ou mais: é principal, e a build que o tem não é incomum
 MIN_WINRATE = 0.5
 PATCH_WEIGHT = 0.01          # por ponto de buff/nerf
 MAX_PATCH_BONUS = 0.05
@@ -131,6 +132,17 @@ def _merge_by_champion(champions: list[ChampionStats]) -> dict[int, ChampionStat
     return merged
 
 
+def _off_build(core: tuple[int, int], champ: ChampionStats, catalog: ItemCatalog) -> bool:
+    """Algum item raro no campeão e NENHUM dos principais: trocar só o 2º item da
+    build principal é adaptação à partida, não Ciência."""
+    if any(catalog.evolves(i) for i in core):
+        # A base conta os itens do FIM da partida, quando o Manamune já virou
+        # Muramana: não dá para saber a frequência.
+        return False
+    shares = [champ.items[i] / champ.sample for i in core]
+    return min(shares) < OFF_BUILD_SHARE and max(shares) < STAPLE_SHARE
+
+
 def pick_sciences(
     builds: list[BuildStats],
     champions: list[ChampionStats],
@@ -147,13 +159,12 @@ def pick_sciences(
     candidates: list[Science] = []
     for build in _merge_by_build(builds):
         champ = by_champion.get(build.champion_id)
-        if build.games < MIN_GAMES or champ is None or champ.games < MIN_CHAMPION_GAMES:
+        if build.games < MIN_GAMES or champ is None or champ.sample < MIN_CHAMPION_GAMES:
             continue
         if build.wins / build.games < MIN_WINRATE:
             continue
-        off_role = champ.roles[build.role] / champ.games < OFF_ROLE_SHARE
-        off_build = min(champ.items[i] for i in build.core) / champ.games < OFF_BUILD_SHARE
-        if not (off_role or off_build):
+        off_role = champ.roles[build.role] / champ.sample < OFF_ROLE_SHARE
+        if not (off_role or _off_build(build.core, champ, catalog)):
             continue
 
         items = list(build.core)
@@ -174,7 +185,7 @@ def pick_sciences(
             games=build.games,
             wins=build.wins,
             score=wilson_lower_bound(build.wins, build.games) + _patch_bonus(build, items, changes),
-            pick_rate=champ.roles[build.role] / base_matches,
+            pick_rate=champ.roles[build.role] / champ.sample * champ.games / base_matches,
             ban_rate=champ.bans / ban_matches if ban_matches else 0.0,
             keystone=build.keystones.most_common(1)[0][0] if build.keystones else None,
             runes=page[0] if (page := _top(build.runes)) else None,
