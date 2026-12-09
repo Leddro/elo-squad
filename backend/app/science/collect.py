@@ -6,8 +6,9 @@
    no campeão principal é muito maior que no segundo (refeito a cada 7 dias).
 2. Partidas: as ranqueadas de cada monochamp desde onde a leitura dele parou
    (quem está há mais tempo sem ler vem primeiro). Da partida sai a base de
-   comparação e, da linha do tempo, a build: as duas dos 10 jogadores. Os
-   monochamps são só o caminho até as partidas de elite.
+   comparação e, da linha do tempo, a build: as duas dos 10 jogadores.
+   Além dos monochamps, lê as partidas de todo o Desafiante: quem sobe com
+   uma build nova muitas vezes tem pouca maestria no campeão.
 3. Grava os contadores, compara o patch atual com o anterior e publica
    `sciences/current`.
 
@@ -67,7 +68,7 @@ class Progress:
     """Até onde cada jogador já foi lido e quais partidas já entraram na base.
     Tempos em segundos (epoch), como o `startTime` da Riot."""
     now: int
-    fallback: int                  # quem ainda não tem "lido até": desde a última coleta
+    fallback: int                  # quem ainda não tem "lido até": os últimos FIRST_LOOKBACK
     oldest: int                    # nunca mais antigo que MAX_LOOKBACK
     since: dict[str, int] = field(default_factory=dict)             # puuid → lido até
     seen: dict[str, dict[str, int]] = field(default_factory=dict)  # região → partida → início
@@ -154,6 +155,21 @@ async def _discover(
     await store.save_monochamps(platform, now if complete else None, found)
     logger.info("%s: %d monochamps%s", platform, len(found), "" if complete else " (parcial)")
     return found
+
+
+async def _players(
+    riot: ScienceRiot, store: ScienceStore, platform: str, now: datetime, stop: Callable[[], bool],
+) -> list[Monochamp]:
+    """De quem ler as partidas: os monochamps e o Desafiante (sem repetir)."""
+    players = {m.puuid: m for m in await _discover(riot, store, platform, now, stop)}
+    try:
+        for puuid in await riot.challenger_puuids(platform):
+            players.setdefault(puuid, Monochamp(puuid, 0))
+    except KeyRejectedError:
+        raise
+    except UpstreamError as e:
+        logger.warning("%s: sem a lista do Desafiante (%s)", platform, e)
+    return list(players.values())
 
 
 def harvest_order(players: list[Monochamp], since: dict[str, int]) -> list[Monochamp]:
@@ -298,11 +314,10 @@ async def run(
     catalog = ItemCatalog.from_ddragon(await static.items((await static.versions())[0]))
     agg = Aggregator()
 
-    cursor = await store.get_cursor()
     oldest = int((now - MAX_LOOKBACK).timestamp())
     progress = Progress(
         now=int(now.timestamp()),
-        fallback=int((cursor or now - FIRST_LOOKBACK).timestamp()),
+        fallback=int((now - FIRST_LOOKBACK).timestamp()),
         oldest=oldest,
     )
     by_region: dict[str, list[str]] = {}
@@ -321,11 +336,12 @@ async def run(
     async def region_job(region: str, region_platforms: list[str]) -> None:
         # Cada região começa a ler partidas assim que as SUAS plataformas
         # terminam a busca de monochamps (sem esperar as outras regiões).
-        found = await asyncio.gather(*(_discover(riot, store, p, now, discovery_over) for p in region_platforms))
+        found = await asyncio.gather(*(_players(riot, store, p, now, discovery_over) for p in region_platforms))
         for platform, group in zip(region_platforms, found, strict=True):
             owners.update({m.puuid: platform for m in group})
         players = [m for group in found for m in group]
-        report.monochamps += len(players)
+        report.monochamps += sum(m.champion_id != 0 for m in players)
+        logger.info("%s: %d jogadores", region, len(players))
         await _harvest(riot, region, players, progress, agg, catalog, report, deadline.passed)
 
     try:

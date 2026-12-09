@@ -94,6 +94,10 @@ class ScienceRiot:
         entries.sort(key=lambda e: e.get("leaguePoints", 0), reverse=True)
         return [e["puuid"] for e in entries if e.get("puuid")]
 
+    async def challenger_puuids(self, platform: str) -> list[str]:
+        data = await self._get(platform, "/lol/league/v4/challengerleagues/by-queue/RANKED_SOLO_5x5")
+        return [e["puuid"] for e in data.get("entries", []) if e.get("puuid")]
+
     async def top_masteries(self, platform: str, puuid: str, count: int = 2) -> list[dict[str, Any]]:
         return await self._get(
             platform, f"/lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top", {"count": count},

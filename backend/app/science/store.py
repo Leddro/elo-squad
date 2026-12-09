@@ -10,6 +10,8 @@
   sciences/current                 o que o app mostra (ÚNICO documento legível)
 """
 
+import json
+import zlib
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -110,7 +112,10 @@ class FirestoreScienceStore:
 
     async def get_seen(self, region: str) -> dict[str, int]:
         snap = await self._db.collection(SEEN).document(region).get()
-        return dict(snap.to_dict().get("matches", {})) if snap.exists else {}
+        if not snap.exists:
+            return {}
+        doc = snap.to_dict()
+        return json.loads(zlib.decompress(doc["data"])) if "data" in doc else dict(doc.get("matches", {}))
 
     async def save_aggregates(
         self, agg: Aggregator, cursor: datetime,
@@ -140,7 +145,10 @@ class FirestoreScienceStore:
         for platform, since in progress.items():
             await self._db.collection(PROGRESS).document(platform).set({"since": since})
         for region, matches in seen.items():
-            await self._db.collection(SEEN).document(region).set({"matches": matches})
+            await self._db.collection(SEEN).document(region).set({
+                # Comprimido: um mapa passaria do limite de índices por documento.
+                "data": zlib.compress(json.dumps(matches, separators=(",", ":")).encode(), 9),
+            })
         await self._db.collection(META).document("collector").set({"cursor": cursor}, merge=True)
 
     async def add_builds(self, builds: list[BuildStats]) -> None:

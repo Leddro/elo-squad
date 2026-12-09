@@ -400,7 +400,7 @@ def test_coleta_encontra_o_monochamp_grava_e_publica() -> None:
 
 def test_coleta_continua_de_onde_parou_sem_repetir() -> None:
     store = InMemoryScienceStore()
-    store.progress["br1"] = {"mono": match_start(2) + 1}  # já leu até a BR1_2
+    store.progress["br1"] = dict.fromkeys(("mono", "varios"), match_start(2) + 1)  # já leu até a BR1_2
 
     first = collect(store)
     assert (first.matches, first.samples) == (2, 2)  # só BR1_3 e BR1_4
@@ -434,6 +434,13 @@ def test_partida_ja_contada_nao_entra_de_novo_na_base() -> None:
     report = collect(store)
 
     assert (report.matches, report.samples) == (0, 0)
+
+
+def test_le_tambem_o_desafiante_que_nao_e_monochamp() -> None:
+    store = InMemoryScienceStore()
+    report = collect(store)
+    assert report.monochamps == 1
+    assert set(store.progress["br1"]) == {"mono", "varios"}
 
 
 def test_troca_de_chave_refaz_a_lista_de_monochamps() -> None:
