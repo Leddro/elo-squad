@@ -63,6 +63,10 @@ class ScienceStore(Protocol):
         """Soma os contadores e, só depois de tudo gravado, o progresso."""
         ...
 
+    async def migrate_builds(self, patches: list[str]) -> None:
+        """Uma vez só: passa as builds do formato antigo para os blocos."""
+        ...
+
     async def list_builds(self, patches: list[str]) -> list[BuildStats]: ...
 
     async def list_champions(self, patches: list[str]) -> list[ChampionStats]: ...
@@ -162,6 +166,32 @@ class FirestoreScienceStore:
             snap = await ref.get()
             saved = unpack(patch, champion_id, snap.to_dict()["data"]) if snap.exists else []
             await ref.set({"patch": patch, "championId": champion_id, "data": pack(merge_builds(saved, new))})
+
+    async def migrate_builds(self, patches: list[str]) -> None:
+        # Temporário: pode sair quando o 16.24 não for mais um dos 2 patches lidos.
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        meta = self._db.collection(META).document("buildPacks")
+        if (await meta.get()).exists:
+            return
+
+        def ints(data: dict[str, int]) -> Counter[int]:
+            return Counter({int(k): v for k, v in data.items()})
+
+        groups: dict[tuple[str, int], list[BuildStats]] = {}
+        async for snap in self._db.collection("scienceBuilds").where(filter=FieldFilter("patch", "in", patches)).stream():
+            d = snap.to_dict()
+            groups.setdefault((d["patch"], d["championId"]), []).append(BuildStats(
+                d["patch"], d["championId"], d["role"], (d["core"][0], d["core"][1]),
+                d.get("games", 0), d.get("wins", 0), ints(d.get("thirds", {})), ints(d.get("boots", {})),
+                Counter(d.get("skills", {})), ints(d.get("keystones", {})), Counter(d.get("runes", {})),
+            ))
+        # Sem somar: se parar no meio, a próxima coleta refaz tudo igual.
+        for (patch, champion_id), builds in groups.items():
+            await self._db.collection(BUILDS).document(champion_key(patch, champion_id)).set(
+                {"patch": patch, "championId": champion_id, "data": pack(builds)},
+            )
+        await meta.set({"migrated": True})
 
     async def list_builds(self, patches: list[str]) -> list[BuildStats]:
         from google.cloud.firestore_v1.base_query import FieldFilter

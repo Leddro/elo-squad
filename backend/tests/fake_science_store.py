@@ -51,6 +51,9 @@ class InMemoryScienceStore:
             self.champions.setdefault(key, ChampionStats(c.patch, c.champion_id)).merge(c)
         self.cursor = cursor
 
+    async def migrate_builds(self, patches: list[str]) -> None:
+        return None
+
     async def list_builds(self, patches: list[str]) -> list[BuildStats]:
         return [b for b in self.builds.values() if b.patch in patches]
 

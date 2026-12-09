@@ -314,6 +314,7 @@ async def run(
     catalog = ItemCatalog.from_ddragon(await static.items((await static.versions())[0]))
     agg = Aggregator()
 
+    await store.migrate_builds([_patch(v) for v in (await static.versions())[:2]])
     oldest = int((now - MAX_LOOKBACK).timestamp())
     progress = Progress(
         now=int(now.timestamp()),
