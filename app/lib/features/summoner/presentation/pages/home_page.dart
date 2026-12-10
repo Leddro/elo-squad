@@ -3,17 +3,26 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/presentation/failure_messages.dart';
+import '../../../../core/presentation/theme/brand_colors.dart';
 import '../../../../core/presentation/widgets/elo_squad_logo.dart';
+import '../../../../core/presentation/widgets/hextech_decor.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../auth/presentation/sign_out.dart';
 import '../../../squads/domain/entities/squad.dart';
 import '../../../squads/presentation/providers/squad_providers.dart';
+import '../../../matches/presentation/widgets/match_history_sliver.dart';
 import '../../domain/entities/riot_id.dart';
-import '../providers/summoner_profile_provider.dart';
+import '../providers/home_providers.dart';
 import '../widgets/profile_skeleton.dart';
 import '../widgets/profile_view.dart';
+import '../widgets/rank_emblem.dart';
 
-/// Tela inicial: barra de busca e, embaixo, o perfil do dono da conta.
+/// Tela inicial: barra de busca e, embaixo, o perfil do dono da conta com as
+/// partidas recentes, numa rolagem só.
+///
+/// CACHE-ONLY: abrir a home só lê o que está salvo no aparelho. A rede só é
+/// chamada pelo botão "Atualizar" (e pelo "Buscar partidas mais antigas" no
+/// fim da lista).
 ///
 /// StatefulWidget (e não Riverpod) de propósito: o texto digitado e a mensagem
 /// de erro do campo são ESTADO EFÊMERO, que só esta tela usa e que pode sumir
@@ -69,30 +78,37 @@ class _HomePageState extends State<HomePage> {
           const _SignOutButton(),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            TextField(
-              controller: _controller,
-              autocorrect: false,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => _search(),
-              decoration: InputDecoration(
-                labelText: 'Riot ID',
-                hintText: 'Fulano#BR1',
-                errorText: _errorText,
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: IconButton(
-                  tooltip: 'Buscar',
-                  icon: const Icon(Icons.arrow_forward),
-                  onPressed: _search,
+      // O fundo ornamentado fica parado; tudo rola por cima dele.
+      body: HextechBackdrop(
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+              sliver: SliverToBoxAdapter(
+                child: TextField(
+                  controller: _controller,
+                  autocorrect: false,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _search(),
+                  decoration: InputDecoration(
+                    labelText: 'Riot ID',
+                    hintText: 'Fulano#BR1',
+                    errorText: _errorText,
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: IconButton(
+                      tooltip: 'Buscar',
+                      icon: const Icon(Icons.arrow_forward),
+                      onPressed: _search,
+                    ),
+                    border: const OutlineInputBorder(),
+                  ),
                 ),
-                border: const OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 16),
-            const Expanded(child: _MyProfile()),
+            const SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
+              sliver: _MyProfile(),
+            ),
           ],
         ),
       ),
@@ -127,13 +143,16 @@ class _MyProfileState extends ConsumerState<_MyProfile> {
 
   @override
   Widget build(BuildContext context) {
+    // Devolve SLIVERS: o perfil e as partidas fazem parte da rolagem da home.
     return switch (ref.watch(accountProvider)) {
       AsyncValue(value: AccountLink(:final riotId?)) => _OwnProfile(
         riotId: riotId,
       ),
-      AsyncValue(hasValue: true) ||
-      AsyncValue(hasError: true) => const _NoRiotId(),
-      _ => const Center(child: CircularProgressIndicator()),
+      AsyncValue(hasValue: true) || AsyncValue(hasError: true) =>
+        const SliverFillRemaining(hasScrollBody: false, child: _NoRiotId()),
+      _ => const SliverToBoxAdapter(
+        child: Center(child: CircularProgressIndicator()),
+      ),
     };
   }
 }
@@ -151,6 +170,7 @@ class _AskOnce extends Notifier<bool> {
   void done() => state = false;
 }
 
+/// O perfil e as partidas SALVOS do dono da conta, com o botão "Atualizar".
 class _OwnProfile extends ConsumerWidget {
   const _OwnProfile({required this.riotId});
 
@@ -158,48 +178,121 @@ class _OwnProfile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final provider = summonerProfileProvider(riotId);
-    return switch (ref.watch(provider)) {
-      AsyncValue(:final value?) => RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(provider);
-          await ref.read(provider.future).then((_) {}, onError: (_) {});
-        },
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(bottom: 16),
-          children: [
-            ProfileView(profile: value.profile),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () => context.pushNamed(
-                Routes.profile,
-                pathParameters: {
-                  'gameName': riotId.gameName,
-                  'tagLine': riotId.tagLine,
-                },
+    final refresh = homeRefreshProvider(riotId);
+    final refreshing = ref.watch(refresh).isLoading;
+    void onRefresh() => ref.read(refresh.notifier).refresh();
+
+    // Falha no "Atualizar": o que estava salvo continua na tela; só avisa.
+    ref.listen(refresh, (_, next) {
+      if (next case AsyncValue(:final error?, isLoading: false)) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Não foi possível atualizar. ${shortFailureMessage(error)}',
               ),
-              icon: const Icon(Icons.history),
-              label: const Text('Ver partidas'),
             ),
-          ],
-        ),
+          );
+      }
+    });
+
+    final button = _RefreshButton(refreshing: refreshing, onPressed: onRefresh);
+    return switch (ref.watch(savedProfileProvider(riotId))) {
+      AsyncValue(:final value?) => SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: ProfileView(profile: value, headerAction: button),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 20)),
+          MatchHistorySliver(puuid: value.puuid, fetchOnOpen: false),
+        ],
       ),
-      AsyncValue(:final error?, isLoading: false) => Center(
+      // Nada salvo deste Riot ID: nada é buscado sozinho, o usuário decide.
+      AsyncValue(hasValue: true) => SliverToBoxAdapter(
+        child: _NothingSaved(riotId: riotId, button: button),
+      ),
+      AsyncValue(:final error?) => SliverToBoxAdapter(
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           children: [
             Text(shortFailureMessage(error), textAlign: TextAlign.center),
             const SizedBox(height: 12),
             OutlinedButton(
-              onPressed: () => ref.invalidate(provider),
+              onPressed: () => ref.invalidate(savedProfileProvider(riotId)),
               child: const Text('Tentar de novo'),
             ),
           ],
         ),
       ),
-      _ => const ProfileSkeleton(),
+      // A skeleton é um ListView: precisa de uma altura limitada.
+      _ => const SliverFillRemaining(child: ProfileSkeleton()),
     };
+  }
+}
+
+/// "Atualizar": a ÚNICA forma de a home ir à rede pelo perfil e pelas
+/// partidas recentes. Enquanto roda, fica desligado e mostra o progresso.
+class _RefreshButton extends StatelessWidget {
+  const _RefreshButton({required this.refreshing, required this.onPressed});
+
+  final bool refreshing;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+    onPressed: refreshing ? null : onPressed,
+    style: FilledButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      visualDensity: VisualDensity.compact,
+      disabledBackgroundColor: BrandColors.goldDark,
+      disabledForegroundColor: BrandColors.goldLight,
+    ),
+    icon: refreshing
+        ? const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: BrandColors.goldLight,
+            ),
+          )
+        : const Icon(Icons.refresh, size: 18),
+    label: Text(refreshing ? 'Atualizando…' : 'Atualizar'),
+  );
+}
+
+/// Riot ID vinculado, mas nada salvo neste aparelho ainda.
+class _NothingSaved extends StatelessWidget {
+  const _NothingSaved({required this.riotId, required this.button});
+
+  final RiotId riotId;
+  final Widget button;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return HextechCard(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      child: Column(
+        children: [
+          const HextechDial(size: 110, child: RankCrest(tier: null, size: 56)),
+          const SizedBox(height: 14),
+          Text(
+            riotId.toString(),
+            style: text.titleLarge,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Nada salvo neste aparelho ainda. Toque em Atualizar para '
+            'buscar o seu perfil e as suas partidas.',
+            style: text.bodyMedium,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 16),
+          button,
+        ],
+      ),
+    );
   }
 }
 

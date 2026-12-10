@@ -1,8 +1,18 @@
-import 'package:elo_squad/features/summoner/presentation/widgets/profile_view.dart';
+import 'dart:async';
 
+import 'package:elo_squad/core/error/failure.dart';
+import 'package:elo_squad/features/matches/domain/entities/match_history.dart';
+import 'package:elo_squad/features/matches/presentation/widgets/match_tile.dart';
+import 'package:elo_squad/features/summoner/presentation/widgets/profile_view.dart';
+import 'package:elo_squad/features/summoner/presentation/widgets/rank_emblem.dart';
+
+import '../../../helpers/fake_match_repository.dart';
 import '../../../helpers/fake_squad_repository.dart';
+import '../../../helpers/fake_summoner_repository.dart';
+import '../../../helpers/matches.dart';
 
 import 'package:elo_squad/features/summoner/domain/entities/profile_result.dart';
+import 'package:elo_squad/features/summoner/domain/entities/tier.dart';
 import 'package:elo_squad/features/summoner/domain/repositories/summoner_repository.dart';
 import 'package:elo_squad/features/summoner/presentation/pages/home_page.dart';
 import 'package:elo_squad/features/summoner/presentation/pages/profile_page.dart';
@@ -76,20 +86,159 @@ void main() {
     expect(field.controller!.text, 'Fulano#BR1');
   });
 
-  testWidgets('com Riot ID vinculado, a home mostra o perfil do dono', (
-    tester,
-  ) async {
+  group('home do dono da conta: só o cache; rede só no "Atualizar"', () {
+    late FakeSummonerRepository summoner;
+    late FakeMatchRepository matches;
+
+    setUp(() {
+      summoner = FakeSummonerRepository();
+      matches = FakeMatchRepository(
+        MatchHistory(
+          matches: pageOf([3, 2, 1]),
+          hasMore: true,
+          refreshedAt: DateTime.now().subtract(const Duration(hours: 1)),
+        ),
+      );
+    });
+
+    Future<void> pumpLinked(WidgetTester tester) => pumpApp(
+      tester,
+      squads: FakeSquadRepository(account: linkedAccount),
+      summoner: summoner,
+      matches: matches,
+    );
+
+    testWidgets('abrir mostra perfil e partidas salvos, SEM requisição', (
+      tester,
+    ) async {
+      await pumpLinked(tester);
+
+      expect(find.byType(ProfileView), findsOneWidget);
+      expect(find.text('Ouro II'), findsOneWidget);
+      // As partidas ficam embaixo do perfil, na mesma rolagem.
+      await tester.drag(
+        find
+            .descendant(
+              of: find.byType(HomePage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+        const Offset(0, -500),
+      );
+      await tester.pump();
+      expect(find.byType(MatchTile), findsWidgets);
+      expect(find.text('Ver partidas'), findsNothing); // já estão na home
+      expect(summoner.getProfileCalls, 0);
+      expect(matches.refreshCalls, 0);
+      expect(matches.loadMoreCalls, 0);
+    });
+
+    testWidgets('"Atualizar" busca o perfil e as partidas', (tester) async {
+      await pumpLinked(tester);
+
+      await tester.tap(find.text('Atualizar'));
+      await pumpFrames(tester);
+
+      expect(summoner.getProfileCalls, 1);
+      expect(matches.refreshCalls, 1);
+    });
+
+    testWidgets('atualizando: botão desligado, sem pedido duplicado', (
+      tester,
+    ) async {
+      final pending = Completer<ProfileResult>();
+      summoner.onGetProfile = () => pending.future;
+      await pumpLinked(tester);
+
+      await tester.tap(find.text('Atualizar'));
+      await tester.pump();
+      expect(find.text('Atualizando…'), findsOneWidget);
+      await tester.tap(find.text('Atualizando…'));
+      await tester.pump();
+
+      expect(summoner.getProfileCalls, 1);
+      pending.complete(ProfileResult(profile: makeProfile()));
+      await pumpFrames(tester);
+      expect(find.text('Atualizar'), findsOneWidget);
+    });
+
+    testWidgets('falhou: mantém o que estava salvo e avisa', (tester) async {
+      summoner.onGetProfile = () async => ProfileResult(
+        profile: makeProfile(),
+        staleBecause: const NoConnectionFailure(),
+      );
+      await pumpLinked(tester);
+
+      await tester.tap(find.text('Atualizar'));
+      await pumpFrames(tester);
+
+      expect(
+        find.text(
+          'Não foi possível atualizar. Sem conexão. Verifique sua internet.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(ProfileView), findsOneWidget);
+    });
+
+    testWidgets('partidas falharam: avisa, e o perfil novo fica salvo', (
+      tester,
+    ) async {
+      matches.onRefresh = () async =>
+          throw const RateLimitedFailure(retryAfter: Duration(seconds: 3));
+      await pumpLinked(tester);
+
+      await tester.tap(find.text('Atualizar'));
+      await pumpFrames(tester);
+
+      expect(
+        find.text(
+          'Não foi possível atualizar. Muitas requisições. Aguarde 3s.',
+        ),
+        findsOneWidget,
+      );
+      expect(summoner.getProfileCalls, 1);
+      expect(find.byType(ProfileView), findsOneWidget);
+    });
+
+    testWidgets('nada salvo: convida a atualizar; o toque traz o perfil', (
+      tester,
+    ) async {
+      summoner = FakeSummonerRepository(hasSaved: false);
+      matches = FakeMatchRepository();
+      await pumpLinked(tester);
+
+      expect(find.textContaining('Nada salvo neste aparelho'), findsOneWidget);
+      expect(find.byType(ProfileView), findsNothing);
+      expect(summoner.getProfileCalls, 0);
+
+      await tester.tap(find.text('Atualizar'));
+      await pumpFrames(tester);
+
+      expect(find.byType(ProfileView), findsOneWidget);
+      // Sem PUUID salvo, as partidas vêm depois do perfil.
+      expect(matches.refreshCalls, 1);
+    });
+  });
+
+  testWidgets('Solo/Duo e Flex mostram o emblema do elo', (tester) async {
     await pumpApp(
       tester,
       squads: FakeSquadRepository(account: linkedAccount),
-      summoner: repository,
+      summoner: FakeSummonerRepository(),
     );
 
-    expect(find.byType(ProfileView), findsOneWidget);
-    expect(find.text('Ouro II'), findsOneWidget);
-    // O perfil ficou mais alto: o botão fica abaixo da dobra.
-    await tester.drag(find.byType(ListView).last, const Offset(0, -400));
-    await tester.pump();
-    expect(find.text('Ver partidas'), findsOneWidget);
+    expect(find.bySemanticsLabel('Emblema Ouro'), findsOneWidget);
+    expect(find.bySemanticsLabel('Emblema Sem ranque'), findsOneWidget);
+    // Sem internet (no teste, toda imagem da rede falha): o brasão próprio.
+    expect(find.byType(RankCrest), findsWidgets);
+  });
+
+  test('URL do emblema no Community Dragon, pelo nome do tier', () {
+    expect(
+      rankEmblemUrl(Tier.grandmaster),
+      'https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/'
+      'global/default/images/ranked-emblem/emblem-grandmaster.png',
+    );
   });
 }

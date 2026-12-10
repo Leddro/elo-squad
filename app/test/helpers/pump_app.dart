@@ -29,6 +29,7 @@ Future<void> pumpApp(
   FakePushService? push,
   FakeScienceRepository? sciences,
   SummonerRepository? summoner,
+  FakeMatchRepository? matches,
   bool askRiotId = false,
   List<Override> overrides = const [],
 }) async {
@@ -43,7 +44,9 @@ Future<void> pumpApp(
         authRepositoryProvider.overrideWithValue(
           auth ?? FakeAuthRepository(signedInAs: testUser),
         ),
-        matchRepositoryProvider.overrideWithValue(FakeMatchRepository()),
+        matchRepositoryProvider.overrideWithValue(
+          matches ?? FakeMatchRepository(),
+        ),
         proxyWarmUpProvider.overrideWithValue(() {}),
         if (!askRiotId)
           askRiotIdOnFirstAccessProvider.overrideWithBuild((_, _) => false),
