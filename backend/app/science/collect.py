@@ -377,15 +377,15 @@ async def _main(minutes: float, only: list[str] | None, publish_only: bool = Fal
     if publish_only:
         async with httpx.AsyncClient(timeout=20) as http:
             count = await publish(store, StaticData(http), datetime.now(UTC))
-        logger.info("Publicado sem coletar: %d ciências", count)
+        logger.info("Publicado sem coletar: %d ciências · leituras do Firestore %d", count, store.reads)
         return 0
     async with httpx.AsyncClient(timeout=20) as http:
         riot = ScienceRiot(http, settings.riot_api_key.get_secret_value())
         platforms = {p: PLATFORMS[p] for p in only} if only else PLATFORMS
         report = await run(riot, store, StaticData(http), datetime.now(UTC), minutes * 60, platforms)
     logger.info(
-        "Monochamps %d · partidas %d · builds %d · ciências %d · pedidos %d%s%s",
-        report.monochamps, report.matches, report.samples, report.sciences, riot.calls,
+        "Monochamps %d · partidas %d · builds %d · ciências %d · pedidos %d · leituras do Firestore %d%s%s",
+        report.monochamps, report.matches, report.samples, report.sciences, riot.calls, store.reads,
         " · tempo esgotado" if report.out_of_time else "", f" · {len(report.errors)} erros" if report.errors else "",
     )
     if report.key_rejected:
