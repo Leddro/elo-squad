@@ -87,6 +87,9 @@ void main() {
 
     expect(find.byType(ProfileView), findsOneWidget);
     expect(find.text('Ouro II'), findsOneWidget);
+    // O perfil ficou mais alto: o botão fica abaixo da dobra.
+    await tester.drag(find.byType(ListView).last, const Offset(0, -400));
+    await tester.pump();
     expect(find.text('Ver partidas'), findsOneWidget);
   });
 }
