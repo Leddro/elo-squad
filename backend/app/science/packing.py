@@ -10,7 +10,7 @@ import zlib
 from collections import Counter
 from typing import Any
 
-from app.science.aggregate import BuildStats
+from app.science.aggregate import LATER_SLOTS, BuildStats
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,8 @@ def pack(builds: list[BuildStats]) -> bytes:
     def encode(chosen: list[BuildStats]) -> bytes:
         rows = [
             [b.role, *b.core, b.games, b.wins, _top(b.thirds), _top(b.boots), _top(b.skills),
-             _top(b.keystones), _top(b.runes), {p: [g, b.player_wins[p]] for p, g in b.players.items()}]
+             _top(b.keystones), _top(b.runes), {p: [g, b.player_wins[p]] for p, g in b.players.items()},
+             [_top(c) for c in b.later]]
             for b in chosen
         ]
         return zlib.compress(json.dumps(rows, separators=(",", ":")).encode(), 9)
@@ -46,15 +47,21 @@ def pack(builds: list[BuildStats]) -> bytes:
 
 
 def unpack(patch: str, champion_id: int, data: bytes) -> list[BuildStats]:
-    return [
-        BuildStats(patch, champion_id, role, (first, second), games, wins, _ints(thirds), _ints(boots),
-                   Counter(skills), _ints(keystones), Counter(runes),
-                   # Blocos gravados até 2026-12-10 não têm os jogadores.
-                   Counter({p: g for p, (g, _) in (players[0] if players else {}).items()}),
-                   Counter({p: w for p, (_, w) in (players[0] if players else {}).items()}))
-        for role, first, second, games, wins, thirds, boots, skills, keystones, runes, *players
-        in json.loads(zlib.decompress(data))
-    ]
+    builds: list[BuildStats] = []
+    for role, first, second, games, wins, thirds, boots, skills, keystones, runes, *rest \
+            in json.loads(zlib.decompress(data)):
+        # Colunas que vieram depois: blocos gravados até 2026-12-10 podem não ter
+        # os jogadores nem o 4º ao 6º item.
+        players = rest[0] if rest else {}
+        later = rest[1] if len(rest) > 1 else []
+        builds.append(BuildStats(
+            patch, champion_id, role, (first, second), games, wins, _ints(thirds), _ints(boots),
+            Counter(skills), _ints(keystones), Counter(runes),
+            Counter({p: g for p, (g, _) in players.items()}),
+            Counter({p: w for p, (_, w) in players.items()}),
+            [_ints(later[i]) if i < len(later) else Counter() for i in range(LATER_SLOTS)],
+        ))
+    return builds
 
 
 def merge_builds(saved: list[BuildStats], new: list[BuildStats]) -> list[BuildStats]:

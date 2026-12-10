@@ -278,8 +278,14 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
                 "role": s.role,
                 "roleName": ROLE_NAMES[s.role],
                 "title": s.title,
+                # Os itens principais (sem botas): os que valem no bônus do squad.
                 "items": [item(i) for i in s.items],
                 "boots": item(s.boots) if s.boots else None,
+                # Do 4º item em diante: a mais comprada em cada posição e as alternativas.
+                "nextItems": [
+                    {"games": slot.games, "options": [{**item(i), "games": n} for i, n in slot.options]}
+                    for slot in s.next_items
+                ],
                 "skills": s.skills,
                 "maxOrder": s.max_order,
                 "games": s.games,

@@ -13,6 +13,8 @@ from app.science.extract import BuildSample, ChampionGame
 
 # Quem jogou a MESMA build tantas vezes (nos patches lidos) é especialista nela.
 SPECIALIST_GAMES = 4
+# Itens contados depois do 3º: o 4º, o 5º e o 6º (a sugestão do resto da build).
+LATER_SLOTS = 3
 
 
 def build_key(patch: str, champion_id: int, role: str, core: tuple[int, int]) -> str:
@@ -39,6 +41,8 @@ class BuildStats:
     runes: Counter[str] = field(default_factory=Counter)      # página de runas inteira
     players: Counter[str] = field(default_factory=Counter)      # partidas de cada jogador
     player_wins: Counter[str] = field(default_factory=Counter)  # vitórias de cada jogador
+    # 4º, 5º e 6º item completo (um Counter por posição).
+    later: list[Counter[int]] = field(default_factory=lambda: [Counter() for _ in range(LATER_SLOTS)])
 
     @property
     def key(self) -> str:
@@ -54,6 +58,8 @@ class BuildStats:
         self.runes.update(other.runes)
         self.players.update(other.players)
         self.player_wins.update(other.player_wins)
+        for mine, theirs in zip(self.later, other.later, strict=True):
+            mine.update(theirs)
 
     def specialists(self) -> tuple[int, int]:
         """(partidas, vitórias) somando só quem é especialista nesta build."""
@@ -110,6 +116,8 @@ class Aggregator:
         stats.wins += s.win
         if len(s.items) >= 3:
             stats.thirds[s.items[2]] += 1
+        for slot, item_id in enumerate(s.items[3:3 + LATER_SLOTS]):
+            stats.later[slot][item_id] += 1
         if s.boots is not None:
             stats.boots[s.boots] += 1
         if s.skills:
