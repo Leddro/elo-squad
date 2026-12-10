@@ -124,7 +124,9 @@ abstract final class AppTheme {
           foregroundColor: BrandColors.void0,
           shape: _bevel,
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          // Parte do labelLarge (o padrão dos botões), que traz a fonte da
+          // plataforma; só engrossa o peso.
+          textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w700),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
