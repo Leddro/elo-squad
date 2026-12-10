@@ -87,7 +87,7 @@ void main() {
 
     await openSquad(tester, squads);
 
-    expect(find.text('Ranking do período'), findsOneWidget);
+    expect(find.text('RANKING DO PERÍODO'), findsOneWidget);
     expect(find.textContaining('23/11 a 30/11 · '), findsOneWidget);
     expect(find.textContaining('atualizado há 20 min'), findsOneWidget);
     expect(find.text('🏆'), findsOneWidget);
@@ -152,7 +152,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Pódios'), findsOneWidget);
+    expect(find.text('PÓDIOS'), findsOneWidget);
   });
 
   testWidgets('o líder define o período', (tester) async {

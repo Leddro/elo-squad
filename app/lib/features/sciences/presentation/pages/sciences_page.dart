@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/presentation/failure_messages.dart';
 import '../../../../core/presentation/formatters.dart';
+import '../../../../core/presentation/widgets/hextech_decor.dart';
 import '../../domain/entities/science.dart';
 import '../providers/science_providers.dart';
 import '../widgets/role_icon.dart';
@@ -35,24 +36,26 @@ class SciencesPage extends ConsumerWidget {
           _ => null,
         },
       ),
-      body: switch (board) {
-        AsyncValue(value: final SciencesBoard value)
-            when value.builds.isNotEmpty =>
-          _BuildList(builds: value.builds, role: role),
-        AsyncValue(hasValue: true) => const _Message(
-          icon: Icons.science_outlined,
-          title: 'Nenhuma ciência ainda',
-          body:
-              'As builds aparecem depois de alguns dias de coleta de '
-              'partidas dos monochamps de elite.',
-        ),
-        AsyncValue(:final error?) => _Message(
-          icon: Icons.cloud_off,
-          title: shortFailureMessage(error),
-          body: 'Tente de novo em instantes.',
-        ),
-        _ => const Center(child: CircularProgressIndicator()),
-      },
+      body: HextechBackdrop(
+        child: switch (board) {
+          AsyncValue(value: final SciencesBoard value)
+              when value.builds.isNotEmpty =>
+            _BuildList(builds: value.builds, role: role),
+          AsyncValue(hasValue: true) => const _Message(
+            icon: Icons.science_outlined,
+            title: 'Nenhuma ciência ainda',
+            body:
+                'As builds aparecem depois de alguns dias de coleta de '
+                'partidas dos monochamps de elite.',
+          ),
+          AsyncValue(:final error?) => _Message(
+            icon: Icons.cloud_off,
+            title: shortFailureMessage(error),
+            body: 'Tente de novo em instantes.',
+          ),
+          _ => const Center(child: CircularProgressIndicator()),
+        },
+      ),
     );
   }
 }
