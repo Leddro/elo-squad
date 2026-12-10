@@ -20,9 +20,16 @@ final class ProfileLocalDataSource {
       );
 
   /// A cópia salva de [riotId], ou null se ele nunca foi buscado aqui.
-  Future<SummonerProfileDto?> read(RiotId riotId) async {
-    final query = _db.select(_db.cachedProfiles)
-      ..where((p) => p.riotIdKey.equals(riotId.storageKey));
-    return (await query.getSingleOrNull())?.profile;
-  }
+  Future<SummonerProfileDto?> read(RiotId riotId) async =>
+      (await _query(riotId).getSingleOrNull())?.profile;
+
+  /// Como [read], mas emite de novo a cada [save] deste Riot ID.
+  Stream<SummonerProfileDto?> watch(RiotId riotId) =>
+      _query(riotId).watchSingleOrNull().map((row) => row?.profile);
+
+  SimpleSelectStatement<$CachedProfilesTable, CachedProfileRow> _query(
+    RiotId riotId,
+  ) =>
+      _db.select(_db.cachedProfiles)
+        ..where((p) => p.riotIdKey.equals(riotId.storageKey));
 }

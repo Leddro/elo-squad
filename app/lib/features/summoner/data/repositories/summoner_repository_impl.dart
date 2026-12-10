@@ -5,6 +5,7 @@ import '../../domain/entities/riot_id.dart';
 import '../../domain/entities/summoner_profile.dart';
 import '../../domain/repositories/summoner_repository.dart';
 import '../datasources/summoner_remote_data_source.dart';
+import '../models/summoner_profile_dto.dart';
 import '../local/profile_local_data_source.dart';
 
 /// Implementação do contrato definido no domain.
@@ -45,6 +46,16 @@ final class SummonerRepositoryImpl implements SummonerRepository {
     }
   }
 
+  @override
+  Stream<SummonerProfile?> watchSavedProfile(RiotId riotId) => _local
+      .watch(riotId)
+      .map((dto) => _toEntityOrNull(dto))
+      // Erro ao LER o banco vira Failure, como no resto do repositório.
+      .handleError(
+        (Object e, StackTrace st) =>
+            Error.throwWithStackTrace(UnexpectedFailure(e), st),
+      );
+
   /// Switch exaustivo SEM curinga: uma Failure nova obriga a decidir aqui se
   /// a cópia salva serve para ela.
   static bool _cacheHelpsWith(Failure failure) => switch (failure) {
@@ -64,7 +75,15 @@ final class SummonerRepositoryImpl implements SummonerRepository {
   /// é como se não houvesse cópia.
   Future<SummonerProfile?> _readCacheOrNull(RiotId riotId) async {
     try {
-      return (await _local.read(riotId))?.toEntity();
+      return _toEntityOrNull(await _local.read(riotId));
+    } on Object {
+      return null;
+    }
+  }
+
+  static SummonerProfile? _toEntityOrNull(SummonerProfileDto? dto) {
+    try {
+      return dto?.toEntity();
     } on Object {
       return null;
     }
