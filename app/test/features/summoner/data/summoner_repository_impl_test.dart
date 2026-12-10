@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:elo_squad/core/database/app_database.dart';
 import 'package:elo_squad/core/error/failure.dart';
 import 'package:elo_squad/features/summoner/data/datasources/summoner_remote_data_source.dart';
 import 'package:elo_squad/features/summoner/data/local/profile_local_data_source.dart';
+import 'package:elo_squad/features/summoner/data/models/summoner_profile_dto.dart';
 import 'package:elo_squad/features/summoner/data/repositories/summoner_repository_impl.dart';
 import 'package:elo_squad/features/summoner/domain/entities/riot_id.dart';
 import 'package:elo_squad/features/summoner/domain/entities/tier.dart';
@@ -214,6 +217,36 @@ void main() {
         repository.getProfile(fulano),
         throwsA(isA<NetworkFailure>()),
       );
+    });
+  });
+
+  group('cópia salva (watchSavedProfile): só o banco, sem rede', () {
+    test('nunca buscado: null, sem requisição', () async {
+      expect(await repository.watchSavedProfile(fulano).first, isNull);
+      expect(adapter.requests, isEmpty);
+    });
+
+    test('emite de novo quando um getProfile grava a cópia', () async {
+      final emissions = StreamIterator(repository.watchSavedProfile(fulano));
+      expect(await emissions.moveNext(), isTrue);
+      expect(emissions.current, isNull);
+
+      adapter.respond = (_) =>
+          jsonResponse(loadFixture('summoner_profile.json'));
+      await repository.getProfile(fulano);
+
+      expect(await emissions.moveNext(), isTrue);
+      expect(emissions.current!.ranked!.solo!.tier, Tier.gold);
+      await emissions.cancel();
+    });
+
+    test('cópia que não vira entidade conta como ausente', () async {
+      final json = loadFixture('summoner_profile.json');
+      ((json['ranked'] as Map)['solo'] as Map)['tier'] = 'MYTHIC';
+      await ProfileLocalDataSource(db)
+          .save(fulano, SummonerProfileDto.fromJson(json));
+
+      expect(await repository.watchSavedProfile(fulano).first, isNull);
     });
   });
 }
