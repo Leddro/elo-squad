@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/presentation/failure_messages.dart';
 import '../../../../core/presentation/run_action.dart';
 import '../../../../core/presentation/theme/brand_colors.dart';
+import '../../../../core/presentation/widgets/hextech_decor.dart';
 import '../../../../core/presentation/widgets/network_avatar.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../summoner/domain/entities/ranked.dart';
@@ -40,13 +41,15 @@ class SquadsPage extends ConsumerWidget {
             ),
         ],
       ),
-      body: switch (account) {
-        AsyncValue(:final value?) when !value.hasRiotId =>
-          const _LinkRiotIdPrompt(),
-        AsyncValue(hasValue: true) => const _SquadList(),
-        AsyncValue(:final error?) => _Message(shortFailureMessage(error)),
-        _ => const Center(child: CircularProgressIndicator()),
-      },
+      body: HextechBackdrop(
+        child: switch (account) {
+          AsyncValue(:final value?) when !value.hasRiotId =>
+            const _LinkRiotIdPrompt(),
+          AsyncValue(hasValue: true) => const _SquadList(),
+          AsyncValue(:final error?) => _Message(shortFailureMessage(error)),
+          _ => const Center(child: CircularProgressIndicator()),
+        },
+      ),
     );
   }
 

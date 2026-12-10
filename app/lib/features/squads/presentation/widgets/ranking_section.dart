@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/presentation/failure_messages.dart';
 import '../../../../core/presentation/formatters.dart';
+import '../../../../core/presentation/widgets/hextech_decor.dart';
 import '../../../../core/presentation/widgets/network_avatar.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../summoner/presentation/formatters.dart';
@@ -43,14 +44,12 @@ class RankingSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final text = Theme.of(context).textTheme;
     final ranking = ref.watch(latestRankingProvider(squad.id));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Ranking do período', style: text.titleMedium),
-        const SizedBox(height: 8),
+        const HextechHeading('Ranking do período'),
         switch (ranking) {
           AsyncValue(:final value?) => _RankingCard(
             ranking: value,
@@ -276,13 +275,11 @@ class PodiumHistory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
     final names = {for (final m in squad.members) m.uid: m.riotId.gameName};
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Pódios', style: text.titleMedium),
-        const SizedBox(height: 8),
+        const HextechHeading('Pódios'),
         Card(
           child: Column(
             children: [

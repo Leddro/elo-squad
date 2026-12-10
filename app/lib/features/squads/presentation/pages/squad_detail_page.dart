@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/presentation/failure_messages.dart';
 import '../../../../core/presentation/run_action.dart';
 import '../../../../core/presentation/theme/brand_colors.dart';
+import '../../../../core/presentation/widgets/hextech_decor.dart';
 import '../../../../core/presentation/widgets/network_avatar.dart';
 import '../../../../core/router/app_router.dart';
 import '../../data/squad_data_providers.dart';
@@ -48,15 +49,17 @@ class SquadDetailPage extends ConsumerWidget {
             ),
         ],
       ),
-      body: switch (squad) {
-        AsyncValue(:final value?) => _SquadView(squad: value, uid: uid),
-        // null: o squad foi apagado, ou o usuário saiu dele.
-        AsyncValue(hasValue: true) => const _Message(
-          'Este squad não está mais disponível.',
-        ),
-        AsyncValue(:final error?) => _Message(shortFailureMessage(error)),
-        _ => const Center(child: CircularProgressIndicator()),
-      },
+      body: HextechBackdrop(
+        child: switch (squad) {
+          AsyncValue(:final value?) => _SquadView(squad: value, uid: uid),
+          // null: o squad foi apagado, ou o usuário saiu dele.
+          AsyncValue(hasValue: true) => const _Message(
+            'Este squad não está mais disponível.',
+          ),
+          AsyncValue(:final error?) => _Message(shortFailureMessage(error)),
+          _ => const Center(child: CircularProgressIndicator()),
+        },
+      ),
     );
   }
 
@@ -269,8 +272,7 @@ class _SquadView extends StatelessWidget {
         ],
         _InviteCard(code: squad.inviteCode),
         const SizedBox(height: 24),
-        Text('Membros (${squad.members.length})', style: text.titleMedium),
-        const SizedBox(height: 8),
+        HextechHeading('Membros (${squad.members.length})'),
         Card(
           child: Column(
             children: [
