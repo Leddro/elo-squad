@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/brand_colors.dart';
+import 'hextech.dart';
 
 /// A logo completa: o brasão com asas, "ELO SQUAD" e o filete com a gema.
 /// Desenhada em código (vetor), fica nítida em qualquer tamanho. [width]
@@ -26,7 +27,7 @@ class EloSquadLogo extends StatelessWidget {
               SizedBox(height: 10 * u),
               _Wordmark(fontSize: 28 * u),
               SizedBox(height: 10 * u),
-              CustomPaint(size: Size(180 * u, 10 * u), painter: _RulePainter()),
+              HextechRule(width: 180 * u, height: 10 * u),
             ],
           ),
         ),
@@ -103,56 +104,6 @@ class _Wordmark extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Filete dourado que some nas pontas, com um losango ciano no meio.
-class _RulePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final d = size.height / 2; // meia-diagonal do losango
-    final line = size.height * 0.15;
-    final gap = d * 2;
-
-    void fade(Rect r, {required bool toRight}) => canvas.drawRect(
-      r,
-      Paint()
-        ..shader = LinearGradient(
-          colors: toRight
-              ? [BrandColors.gold.withValues(alpha: 0), BrandColors.gold]
-              : [BrandColors.gold, BrandColors.gold.withValues(alpha: 0)],
-        ).createShader(r),
-    );
-
-    fade(
-      Rect.fromLTRB(0, cy - line / 2, cx - gap, cy + line / 2),
-      toRight: true,
-    );
-    fade(
-      Rect.fromLTRB(cx + gap, cy - line / 2, size.width, cy + line / 2),
-      toRight: false,
-    );
-
-    final gem = Path()
-      ..moveTo(cx, cy - d)
-      ..lineTo(cx + d, cy)
-      ..lineTo(cx, cy + d)
-      ..lineTo(cx - d, cy)
-      ..close();
-    canvas
-      ..drawPath(gem, Paint()..color = BrandColors.cyan)
-      ..drawPath(
-        gem,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = d * 0.2
-          ..color = BrandColors.gold,
-      );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// O brasão, desenhado numa caixa de 200x200.
