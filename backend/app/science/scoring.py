@@ -1,8 +1,9 @@
 """Quais builds viram Ciência, em que ordem, e o título de cada uma.
 
 Ciência = build das partidas de elite que é INCOMUM (rota fora do padrão do
-campeão, ou sem nenhum dos itens principais dele) e que GANHA (limite inferior de Wilson do winrate, que
-desconta amostras pequenas). Buffs no patch dão um empurrão pequeno.
+campeão, ou sem nenhum dos itens principais dele) e que alguém joga de verdade:
+tem um especialista (repete a build) ou um mínimo de partidas. A taxa de
+vitória, de preferência a dos especialistas, NÃO decide quem entra: só o tier.
 """
 
 import math
@@ -13,16 +14,15 @@ from app.science.aggregate import BuildStats, ChampionStats
 from app.science.items import ItemCatalog
 from app.science.patch_diff import PatchChanges
 
-MIN_GAMES = 8                # partidas mínimas da build
+MIN_GAMES = 8                # partidas mínimas da build sem especialista
 MIN_CHAMPION_GAMES = 30      # abaixo disso não dá para dizer o que é "comum" no campeão
 OFF_ROLE_SHARE = 0.15        # rota em menos de 15% das partidas do campeão
 OFF_BUILD_SHARE = 0.15       # item em menos de 15% das partidas do campeão
 STAPLE_SHARE = 0.30          # item em 30% ou mais: é principal, e a build que o tem não é incomum
-MIN_WINRATE = 0.5
 PATCH_WEIGHT = 0.01          # por ponto de buff/nerf
 MAX_PATCH_BONUS = 0.05
 MAX_PER_CHAMPION = 3
-MAX_SCIENCES = 60
+MAX_SCIENCES = 120
 
 ROLE_NAMES = {"TOP": "Top", "JUNGLE": "Selva", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Suporte"}
 _ROLE_PHRASE = {"TOP": "no Top", "JUNGLE": "na Selva", "MIDDLE": "no Mid", "BOTTOM": "no Bot", "UTILITY": "de Suporte"}
@@ -47,7 +47,7 @@ class Science:
     # saíram): toda Ciência vem da coleta e a taxa é sempre a da build.
     source: str | None = None
     video_url: str | None = None
-    win_rate_basis: str = "build"
+    win_rate_basis: str = "build"  # build | specialist
     keystone: int | None = None   # runa principal mais usada na build
     runes: str | None = None      # página de runas mais usada (runes.page_key)
     runes_games: int = 0          # partidas da build com essa página
@@ -151,17 +151,18 @@ def pick_sciences(
     champion_names: dict[int, str],
     ban_matches: int = 0,
 ) -> list[Science]:
-    """Só entram builds incomuns que ganham, com amostra mínima (sem prévia).
+    """Só entram builds incomuns que alguém joga de verdade.
     Devolve já com tier e ordenada pelo tier (ver assign_tiers)."""
     by_champion = _merge_by_champion(champions)
     # Cada partida da base tem 10 jogadores (menos os sem rota, raros).
     base_matches = max(sum(c.games for c in by_champion.values()) / 10, 1)
-    candidates: list[Science] = []
+    candidates: list[tuple[tuple[int, int, float], Science]] = []
     for build in _merge_by_build(builds):
         champ = by_champion.get(build.champion_id)
-        if build.games < MIN_GAMES or champ is None or champ.sample < MIN_CHAMPION_GAMES:
+        special_games, special_wins = build.specialists()
+        if not special_games and build.games < MIN_GAMES:
             continue
-        if build.wins / build.games < MIN_WINRATE:
+        if champ is None or champ.sample < MIN_CHAMPION_GAMES:
             continue
         off_role = champ.roles[build.role] / champ.sample < OFF_ROLE_SHARE
         if not (off_role or _off_build(build.core, champ, catalog)):
@@ -173,6 +174,7 @@ def pick_sciences(
             if count * 2 >= build.games or len(build.thirds) == 1:
                 items.append(third)
         skills = _typical_skills(build.skills)
+        games, wins = (special_games, special_wins) if special_games else (build.games, build.wins)
         science = Science(
             champion_id=build.champion_id,
             role=build.role,
@@ -182,27 +184,32 @@ def pick_sciences(
             boots=build.boots.most_common(1)[0][0] if build.boots else None,
             skills=skills,
             max_order=max_order(skills),
-            games=build.games,
-            wins=build.wins,
-            score=wilson_lower_bound(build.wins, build.games) + _patch_bonus(build, items, changes),
+            games=games,
+            wins=wins,
+            win_rate_basis="specialist" if special_games else "build",
+            score=wilson_lower_bound(wins, games) + _patch_bonus(build, items, changes),
             pick_rate=champ.roles[build.role] / champ.sample * champ.games / base_matches,
             ban_rate=champ.bans / ban_matches if ban_matches else 0.0,
             keystone=build.keystones.most_common(1)[0][0] if build.keystones else None,
             runes=page[0] if (page := _top(build.runes)) else None,
             runes_games=page[1] if page else 0,
         )
-        candidates.append(science)
+        candidates.append(((special_games, build.games, science.score), science))
 
-    candidates.sort(key=lambda s: s.score, reverse=True)
+    # Se não couberem todas, ficam as mais jogadas (especialistas primeiro).
+    candidates.sort(key=lambda c: c[0], reverse=True)
     picked: list[Science] = []
     per_champion: Counter[int] = Counter()
     titles: set[str] = set()
-    for science in candidates:
+    for _, science in candidates:
         if per_champion[science.champion_id] >= MAX_PER_CHAMPION:
             continue
-        if science.title in titles:  # mesmo título no mesmo campeão: diferencia pelo 1º item
-            first = catalog.get(science.items[0])
-            science = _with_title(science, f"{science.title} · {first.name if first else science.items[0]}")
+        base = science.title
+        for item_id in science.items:  # mesmo título no mesmo campeão: diferencia por um dos itens
+            if science.title not in titles:
+                break
+            it = catalog.get(item_id)
+            science = _with_title(science, f"{base} · {it.name if it else item_id}")
         titles.add(science.title)
         per_champion[science.champion_id] += 1
         picked.append(science)

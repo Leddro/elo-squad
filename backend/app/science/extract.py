@@ -1,5 +1,6 @@
 """Uma partida (match-v5 + timeline) → a build de UM jogador, e a base de comparação."""
 
+import hashlib
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,6 +26,7 @@ class BuildSample:
     skills: str              # ordem das habilidades, ex.: "QEWQQRQEQEREEWWRWW"
     keystone: int | None
     runes: str | None = None  # página inteira (ver runes.page_key)
+    player: str = ""          # quem jogou (ver player_key)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +37,11 @@ class ChampionGame:
     role: str
     win: bool
     final_items: frozenset[int]
+
+
+def player_key(puuid: str) -> str:
+    """Identificador curto: só para saber se é a mesma pessoa."""
+    return hashlib.sha1(puuid.encode()).hexdigest()[:8]
 
 
 def patch_of(game_version: str) -> str:
@@ -106,6 +113,7 @@ def extract_build(
         skills="".join(skills[:MAX_LEVEL]),
         keystone=keystone,
         runes=page_key(player.get("perks")),
+        player=player_key(puuid),
     )
 
 

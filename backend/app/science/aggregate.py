@@ -11,6 +11,10 @@ from dataclasses import dataclass, field
 from app.science.extract import BuildSample, ChampionGame
 
 
+# Quem jogou a MESMA build tantas vezes (nos patches lidos) é especialista nela.
+SPECIALIST_GAMES = 4
+
+
 def build_key(patch: str, champion_id: int, role: str, core: tuple[int, int]) -> str:
     """Uma "build" = campeão + rota + os 2 primeiros itens completos, por patch."""
     return f"{patch}_{champion_id}_{role}_{core[0]}_{core[1]}"
@@ -33,6 +37,8 @@ class BuildStats:
     skills: Counter[str] = field(default_factory=Counter)    # ordem das habilidades
     keystones: Counter[int] = field(default_factory=Counter)
     runes: Counter[str] = field(default_factory=Counter)      # página de runas inteira
+    players: Counter[str] = field(default_factory=Counter)      # partidas de cada jogador
+    player_wins: Counter[str] = field(default_factory=Counter)  # vitórias de cada jogador
 
     @property
     def key(self) -> str:
@@ -46,6 +52,13 @@ class BuildStats:
         self.skills.update(other.skills)
         self.keystones.update(other.keystones)
         self.runes.update(other.runes)
+        self.players.update(other.players)
+        self.player_wins.update(other.player_wins)
+
+    def specialists(self) -> tuple[int, int]:
+        """(partidas, vitórias) somando só quem é especialista nesta build."""
+        who = [p for p, games in self.players.items() if games >= SPECIALIST_GAMES]
+        return sum(self.players[p] for p in who), sum(self.player_wins[p] for p in who)
 
 
 @dataclass(slots=True)
@@ -105,6 +118,9 @@ class Aggregator:
             stats.keystones[s.keystone] += 1
         if s.runes is not None:
             stats.runes[s.runes] += 1
+        if s.player:
+            stats.players[s.player] += 1
+            stats.player_wins[s.player] += s.win
         self.samples += 1
 
     def add_champion_game(self, g: ChampionGame) -> None:

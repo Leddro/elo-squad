@@ -1,6 +1,7 @@
 """Ciências: extração da build, agregação, pontuação, patch e a coleta inteira."""
 
 import asyncio
+import zlib
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -184,10 +185,31 @@ def test_ciencia_e_a_build_incomum_que_ganha() -> None:
     assert s.items == [3089, 3157, 6653] and s.boots == 3020 and s.max_order == "Q > E > W"
 
 
-def test_poucas_partidas_ou_perdendo_nao_entra() -> None:
+def test_poucas_partidas_sem_especialista_nao_entra() -> None:
     names = {MALPHITE: "Malphite"}
     assert pick_sciences([ap_mid(5, 5)], [baseline()], PatchChanges(), CATALOG, names) == []
-    assert pick_sciences([ap_mid(20, 8)], [baseline()], PatchChanges(), CATALOG, names) == []
+
+
+def test_build_que_perde_entra_so_muda_o_tier() -> None:
+    builds = [ap_mid(20, 5), ap_mid(20, 15, core=(6653, 3157))]
+    sciences = pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, {MALPHITE: "Malphite"})
+
+    assert [s.wins for s in sciences] == [15, 5]
+    assert sciences[-1].tier == "D"
+    assert len({s.title for s in sciences}) == 2
+
+
+def test_taxa_de_vitoria_e_a_dos_especialistas() -> None:
+    names = {MALPHITE: "Malphite"}
+    build = ap_mid(6, 4)  # menos de 8 partidas: entra pelo especialista
+    build.players = Counter({"especialista": 4, "curioso": 2})
+    build.player_wins = Counter({"especialista": 4})
+
+    [science] = pick_sciences([build], [baseline()], PatchChanges(), CATALOG, names)
+
+    assert (science.games, science.wins, science.win_rate_basis) == (4, 4, "specialist")
+    build.players = Counter({"a": 3, "b": 3})
+    assert pick_sciences([build], [baseline()], PatchChanges(), CATALOG, names) == []
 
 
 def test_build_comum_nao_entra_mesmo_ganhando_muito() -> None:
@@ -200,7 +222,7 @@ def test_so_ciencias_de_verdade_sem_completar_a_lista() -> None:
     names = {MALPHITE: "Malphite"}
     comum = BuildStats("16.23", MALPHITE, "TOP", (3068, 3075), 40, 30)
     poucas = ap_mid(5, 5, core=(6653, 3157))
-    builds = [ap_mid(12, 9), comum, poucas, ap_mid(20, 8, core=(3089, 6653))]
+    builds = [ap_mid(12, 9), comum, poucas]
 
     [science] = pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, names)
 
@@ -541,7 +563,10 @@ def test_item_que_evolui_nao_conta_como_raro() -> None:
 def test_bloco_de_builds_guarda_e_soma() -> None:
     saved = BuildStats("16.23", MALPHITE, "MIDDLE", (3089, 3157), 4, 3, Counter({6653: 4}), Counter({3020: 4}),
                        Counter({SKILLS: 4}), Counter({8229: 4}), Counter({PAGE: 4}))
+    saved.players, saved.player_wins = Counter({"abc": 4}), Counter({"abc": 3})
     assert unpack("16.23", MALPHITE, pack([saved])) == [saved]
+    antigo = zlib.compress(b'[["MIDDLE",3089,3157,4,3,{},{},{},{},{}]]')  # sem os jogadores
+    assert unpack("16.23", MALPHITE, antigo)[0].players == Counter()
 
     outra = ap_mid(1, 0, core=(3157, 3089))
     merged = {b.core: b for b in merge_builds([saved], [ap_mid(2, 1), outra])}
@@ -567,5 +592,6 @@ def test_coleta_conta_a_build_dos_outros_jogadores() -> None:
     asyncio.run(_harvest(FakeRiot(), "americas", players, progress, agg, CATALOG, report, lambda: False))
 
     jinx = next(b for b in agg.builds.values() if b.champion_id == JINX)
+    assert list(jinx.players.values()) == [1]
     assert jinx.core == (3089, 3157) and jinx.games == 1  # a partida repetida não conta duas vezes
     assert report.matches == 1

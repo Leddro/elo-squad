@@ -186,6 +186,8 @@ class ScienceRates extends StatelessWidget {
               : _percent(science.winRate),
           hint: switch (science.winRateBasis) {
             WinRateBasis.build => '${science.games} partidas com esta build',
+            WinRateBasis.specialist =>
+              '${science.games} partidas de especialistas nesta build',
             WinRateBasis.champion =>
               '*Do campeão (${science.games} partidas): a build ainda tem '
                   'poucas',

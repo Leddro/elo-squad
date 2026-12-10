@@ -126,6 +126,9 @@ enum WinRateBasis {
   /// Partidas com esta build.
   build,
 
+  /// Partidas de quem é especialista nesta build.
+  specialist,
+
   /// Partidas do campeão (a build ainda tem poucas).
   champion,
 

@@ -32,7 +32,7 @@ def pack(builds: list[BuildStats]) -> bytes:
     def encode(chosen: list[BuildStats]) -> bytes:
         rows = [
             [b.role, *b.core, b.games, b.wins, _top(b.thirds), _top(b.boots), _top(b.skills),
-             _top(b.keystones), _top(b.runes)]
+             _top(b.keystones), _top(b.runes), {p: [g, b.player_wins[p]] for p, g in b.players.items()}]
             for b in chosen
         ]
         return zlib.compress(json.dumps(rows, separators=(",", ":")).encode(), 9)
@@ -48,8 +48,11 @@ def pack(builds: list[BuildStats]) -> bytes:
 def unpack(patch: str, champion_id: int, data: bytes) -> list[BuildStats]:
     return [
         BuildStats(patch, champion_id, role, (first, second), games, wins, _ints(thirds), _ints(boots),
-                   Counter(skills), _ints(keystones), Counter(runes))
-        for role, first, second, games, wins, thirds, boots, skills, keystones, runes
+                   Counter(skills), _ints(keystones), Counter(runes),
+                   # Blocos gravados até 2026-12-10 não têm os jogadores.
+                   Counter({p: g for p, (g, _) in (players[0] if players else {}).items()}),
+                   Counter({p: w for p, (_, w) in (players[0] if players else {}).items()}))
+        for role, first, second, games, wins, thirds, boots, skills, keystones, runes, *players
         in json.loads(zlib.decompress(data))
     ]
 
