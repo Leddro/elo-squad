@@ -22,7 +22,10 @@ abstract class ScienceBuild with _$ScienceBuild {
     required String championName,
     required String? championIconUrl,
     required ScienceRole role,
-    required List<ScienceItem> items, // itens completos, na ordem de compra
+
+    /// Os itens principais (até 3), na ordem de compra e sem botas: são eles
+    /// que valem no bônus do squad.
+    required List<ScienceItem> items,
     required ScienceItem? boots,
     required String skills, // habilidade de cada nível: "QEWQQRQEQ..."
     required String maxOrder, // "Q > E > W"
@@ -41,7 +44,34 @@ abstract class ScienceBuild with _$ScienceBuild {
 
     /// Página de runas mais usada na build; null enquanto a coleta não juntou.
     RunePage? runes,
+
+    /// Sugestão do 4º item em diante, uma posição por entrada. Vazia em
+    /// publicações antigas ou enquanto a coleta não juntou partidas longas.
+    @Default([]) List<NextItemSlot> nextItems,
   }) = _ScienceBuild;
+}
+
+/// Uma posição da build depois dos itens principais (o 4º, o 5º...): o item
+/// mais comprado ali e as alternativas.
+@freezed
+abstract class NextItemSlot with _$NextItemSlot {
+  const NextItemSlot._();
+
+  const factory NextItemSlot({
+    required int games, // partidas que chegaram a esta posição
+    required List<ItemOption> options, // do mais comprado ao menos
+  }) = _NextItemSlot;
+
+  ItemOption get main => options.first;
+  List<ItemOption> get alternatives => options.skip(1).toList();
+}
+
+@freezed
+abstract class ItemOption with _$ItemOption {
+  const factory ItemOption({
+    required ScienceItem item,
+    required int games, // partidas em que foi comprado nesta posição
+  }) = _ItemOption;
 }
 
 @freezed

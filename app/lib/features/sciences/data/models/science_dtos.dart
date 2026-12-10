@@ -56,6 +56,7 @@ abstract class ScienceBuildDto with _$ScienceBuildDto {
     String? winRateBasis,
     ScienceRuneDto? keystone,
     RunePageDto? runes,
+    @Default([]) List<NextItemSlotDto> nextItems, // publicações antigas não têm
   }) = _ScienceBuildDto;
 
   factory ScienceBuildDto.fromJson(Json json) =>
@@ -86,8 +87,51 @@ abstract class ScienceBuildDto with _$ScienceBuildDto {
       winRateBasis: WinRateBasis.fromWire(winRateBasis),
       keystone: keystone?.toEntity(),
       runes: runes?.toEntity(),
+      nextItems: [
+        for (final slot in nextItems)
+          if (slot.options.isNotEmpty) slot.toEntity(),
+      ],
     );
   }
+}
+
+@freezed
+abstract class NextItemSlotDto with _$NextItemSlotDto {
+  const NextItemSlotDto._();
+
+  const factory NextItemSlotDto({
+    @Default(0) int games,
+    @Default([]) List<ItemOptionDto> options,
+  }) = _NextItemSlotDto;
+
+  factory NextItemSlotDto.fromJson(Json json) =>
+      _$NextItemSlotDtoFromJson(json);
+
+  NextItemSlot toEntity() => NextItemSlot(
+    games: games,
+    options: [for (final o in options) o.toEntity()],
+  );
+}
+
+/// Item com as partidas em que foi comprado (mesmo formato do item, mais
+/// `games`).
+@freezed
+abstract class ItemOptionDto with _$ItemOptionDto {
+  const ItemOptionDto._();
+
+  const factory ItemOptionDto({
+    required int id,
+    required String name,
+    required String? iconUrl,
+    @Default(0) int games,
+  }) = _ItemOptionDto;
+
+  factory ItemOptionDto.fromJson(Json json) => _$ItemOptionDtoFromJson(json);
+
+  ItemOption toEntity() => ItemOption(
+    item: ScienceItem(id: id, name: name, iconUrl: iconUrl),
+    games: games,
+  );
 }
 
 @freezed
