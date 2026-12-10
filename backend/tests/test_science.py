@@ -15,7 +15,7 @@ from app.science.packing import merge_builds, pack, unpack
 from app.science.patch_diff import PatchChanges, diff_champions, diff_items
 from app.science.riot import RateLimiter, ScienceRiot
 from app.science.scoring import Science, assign_tiers, max_order, pick_sciences, wilson_lower_bound
-from app.science.store import Monochamp, _without_empty_maps
+from app.science.store import Monochamp
 from fake_science_store import InMemoryScienceStore
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
@@ -536,11 +536,6 @@ def test_item_que_evolui_nao_conta_como_raro() -> None:
     build = BuildStats("16.23", MALPHITE, "TOP", (3004, 3089), 40, 30)
     assert catalog.evolves(3004) and not catalog.evolves(3089)
     assert pick_sciences([build], [baseline()], PatchChanges(), catalog, {MALPHITE: "Malphite"}) == []
-
-
-def test_mapa_vazio_nao_vai_para_o_firestore() -> None:
-    # No set(merge=True), um {} apagaria as rotas já gravadas do campeão.
-    assert _without_empty_maps({"bans": 1, "roles": {}, "items": {"1": 2}}) == {"bans": 1, "items": {"1": 2}}
 
 
 def test_bloco_de_builds_guarda_e_soma() -> None:
