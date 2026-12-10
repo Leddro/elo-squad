@@ -77,7 +77,7 @@ class ScienceCard extends StatelessWidget {
               const SizedBox(height: 10),
               ScienceRates(science: science),
               const SizedBox(height: 12),
-              Text('Itens', style: text.labelMedium),
+              Text('Itens principais', style: text.labelMedium),
               const SizedBox(height: 4),
               _ItemSequence(items: science.items, boots: science.boots),
               if (science.skills.isNotEmpty) ...[
@@ -224,8 +224,14 @@ class _ItemSequence extends StatelessWidget {
           if (i > 0) arrow,
           ScienceItemIcon(item: item),
         ],
+        // Botas à parte: todo campeão compra, não são um dos itens principais.
         if (boots case final boots?) ...[
-          const SizedBox(width: 10),
+          Container(
+            width: 1,
+            height: 28,
+            margin: const EdgeInsets.symmetric(horizontal: 10),
+            color: Theme.of(context).colorScheme.outline,
+          ),
           ScienceItemIcon(item: boots),
         ],
       ],

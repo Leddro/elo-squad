@@ -2,14 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/presentation/failure_messages.dart';
-import '../../../../core/presentation/widgets/network_avatar.dart';
+import '../../../../core/presentation/theme/brand_colors.dart';
+import '../../../../core/presentation/widgets/hextech.dart';
 import '../../domain/entities/science.dart';
 import '../providers/science_providers.dart';
 import '../widgets/role_icon.dart';
 import '../widgets/science_card.dart';
 
-/// A build completa de uma Ciência, para o jogador copiar: runas, itens na
-/// ordem e habilidades. Lê a mesma publicação da lista, em tempo real.
+/// A build completa de uma Ciência, para o jogador copiar: os itens que
+/// valem no squad, a sugestão do resto, runas e habilidades. Lê a mesma
+/// publicação da lista, em tempo real.
 class ScienceDetailPage extends ConsumerWidget {
   const ScienceDetailPage({super.key, required this.scienceId});
 
@@ -43,80 +45,369 @@ class _BuildView extends StatelessWidget {
   final ScienceBuild science;
 
   @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+    children: [
+      _Hero(science: science),
+      const SizedBox(height: 12),
+      HextechPanel(
+        title: 'Itens principais',
+        child: _CoreItems(science: science),
+      ),
+      const SizedBox(height: 12),
+      HextechPanel(
+        title: 'Próximos itens',
+        subtitle: 'O que a build compra depois, em cada posição.',
+        child: _NextItems(science: science),
+      ),
+      const SizedBox(height: 12),
+      HextechPanel(
+        title: 'Runas',
+        child: _Runes(science: science),
+      ),
+      if (science.skills.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        HextechPanel(
+          title: 'Habilidades',
+          subtitle: 'Maximizar: ${science.maxOrder}',
+          child: _SkillGrid(skills: science.skills),
+        ),
+      ],
+    ],
+  );
+}
+
+/// Topo: retrato do campeão na moldura dourada, título em serifa, rota, tier
+/// e as taxas, sobre um fundo que escurece para baixo.
+class _Hero extends StatelessWidget {
+  const _Hero({required this.science});
+
+  final ScienceBuild science;
+
+  @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Row(
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF13233D), BrandColors.void0],
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 20, 8, 4),
+        child: Column(
           children: [
-            NetworkAvatar(
-              url: science.championIconUrl,
-              size: 64,
-              fallbackIcon: Icons.shield,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 4,
-                children: [
-                  Text(science.title, style: text.titleLarge),
-                  Row(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                HextechFrame(
+                  highlight: true,
+                  cut: 12,
+                  child: _ChampionPortrait(
+                    url: science.championIconUrl,
+                    size: 76,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 6,
                     children: [
-                      RoleIcon(role: science.role, size: 18),
-                      Flexible(
-                        child: Text(
-                          science.championName,
-                          style: text.bodyMedium,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      Text(science.title, style: text.headlineSmall),
+                      Row(
+                        spacing: 6,
+                        children: [
+                          RoleIcon(role: science.role, size: 18),
+                          Flexible(
+                            child: Text(
+                              science.championName,
+                              style: text.bodyMedium,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 8),
+                TierBadge(tier: science.tier, size: 40),
+              ],
             ),
-            TierBadge(tier: science.tier),
+            const SizedBox(height: 16),
+            const HextechRule(height: 10),
+            const SizedBox(height: 12),
+            ScienceRates(science: science),
           ],
         ),
-        const SizedBox(height: 16),
-        ScienceRates(science: science),
-        _Section(
-          title: 'Runas',
-          child: _Runes(science: science),
+      ),
+    );
+  }
+}
+
+/// Retrato quadrado do campeão (a moldura chanfrada recorta os cantos).
+class _ChampionPortrait extends StatelessWidget {
+  const _ChampionPortrait({required this.url, required this.size});
+
+  final String? url;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = SizedBox.square(
+      dimension: size,
+      child: const Icon(Icons.shield, color: BrandColors.gold),
+    );
+    return url == null
+        ? fallback
+        : Image.network(
+            url!,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => fallback,
+          );
+  }
+}
+
+/// Os itens que valem no bônus do squad, grandes e numerados. As botas
+/// ficam à parte: todo campeão compra, então não contam.
+class _CoreItems extends StatelessWidget {
+  const _CoreItems({required this.science});
+
+  final ScienceBuild science;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final count = science.items.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final (i, item) in science.items.indexed) ...[
+              if (i > 0)
+                const Padding(
+                  padding: EdgeInsets.only(top: 18),
+                  child: Icon(
+                    Icons.chevron_right,
+                    size: 20,
+                    color: BrandColors.goldDark,
+                  ),
+                ),
+              Expanded(
+                child: _ItemTile(order: '${i + 1}º', item: item),
+              ),
+            ],
+          ],
         ),
-        _Section(
-          title: 'Itens na ordem',
-          child: _Items(science: science),
+        const SizedBox(height: 14),
+        _Note(
+          icon: Icons.military_tech,
+          color: BrandColors.gold,
+          text: count == 1
+              ? 'Este item vale para o bônus do squad: mesmo campeão, rota '
+                    'e item.'
+              : 'Estes $count valem para o bônus do squad: mesmo campeão, '
+                    'rota e itens nesta ordem.',
         ),
-        if (science.skills.isNotEmpty)
-          _Section(
-            title: 'Habilidades · ${science.maxOrder}',
-            child: SkillOrder(skills: science.skills),
+        if (science.boots case final boots?) ...[
+          const SizedBox(height: 14),
+          const Divider(height: 1),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              HextechFrame(child: ScienceItemIcon(item: boots, size: 36)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 2,
+                  children: [
+                    Text('Botas', style: text.labelMedium),
+                    Text(boots.name, style: text.bodyMedium),
+                    Text(
+                      'Fora da contagem: todo campeão compra.',
+                      style: text.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ItemTile extends StatelessWidget {
+  const _ItemTile({required this.order, required this.item});
+
+  final String order;
+  final ScienceItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      spacing: 6,
+      children: [
+        HextechFrame(
+          highlight: true,
+          child: ScienceItemIcon(item: item, size: 50),
+        ),
+        Text(
+          order,
+          style: const TextStyle(
+            fontFamily: 'Cardo',
+            fontWeight: FontWeight.w700,
+            fontSize: 15,
+            color: BrandColors.gold,
+          ),
+        ),
+        Text(
+          item.name,
+          style: text.bodySmall?.copyWith(color: BrandColors.goldLight),
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+  }
+}
+
+/// Do 4º item em diante: o mais comprado em cada posição e as alternativas,
+/// com a fatia das partidas.
+class _NextItems extends StatelessWidget {
+  const _NextItems({required this.science});
+
+  final ScienceBuild science;
+
+  static String _share(int games, int total) =>
+      total == 0 ? '' : '${(games * 100 / total).round()}%';
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    if (science.nextItems.isEmpty) {
+      return Text(
+        'A sugestão aparece quando a coleta juntar partidas desta build que '
+        'passam do ${science.items.length}º item.',
+        style: text.bodySmall,
+      );
+    }
+    final first = science.items.length + 1;
+    return Column(
+      spacing: 14,
+      children: [
+        for (final (i, slot) in science.nextItems.indexed)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 34,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    '${first + i}º',
+                    style: const TextStyle(
+                      fontFamily: 'Cardo',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: BrandColors.gold,
+                    ),
+                  ),
+                ),
+              ),
+              HextechFrame(
+                child: ScienceItemIcon(item: slot.main.item, size: 40),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    Text(slot.main.item.name, style: text.bodyMedium),
+                    Text(
+                      '${_share(slot.main.games, slot.games)} das partidas',
+                      style: text.bodySmall,
+                    ),
+                    if (slot.alternatives.isNotEmpty)
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('ou', style: text.labelSmall),
+                          for (final option in slot.alternatives)
+                            _Alternative(
+                              item: option.item,
+                              share: _share(option.games, slot.games),
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
       ],
     );
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.child});
+class _Alternative extends StatelessWidget {
+  const _Alternative({required this.item, required this.share});
 
-  final String title;
-  final Widget child;
+  final ScienceItem item;
+  final String share;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 24),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 10,
-      children: [
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
-        child,
-      ],
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 4,
+    children: [
+      HextechFrame(cut: 4, child: ScienceItemIcon(item: item, size: 24)),
+      Text(share, style: Theme.of(context).textTheme.labelSmall),
+    ],
+  );
+}
+
+class _Note extends StatelessWidget {
+  const _Note({required this.icon, required this.color, required this.text});
+
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: ShapeDecoration(
+      color: color.withValues(alpha: 0.10),
+      shape: BeveledRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(6)),
+        side: BorderSide(color: color.withValues(alpha: 0.5)),
+      ),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Row(
+        spacing: 8,
+        children: [
+          Icon(icon, size: 20, color: color),
+          Expanded(
+            child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -181,7 +472,11 @@ class _StyleHeader extends StatelessWidget {
     spacing: 8,
     children: [
       RuneIcon(rune: style, size: 22),
-      Text(style.name, style: Theme.of(context).textTheme.labelLarge),
+      Text(
+        style.name,
+        style: Theme.of(context).textTheme.labelLarge
+            ?.copyWith(color: BrandColors.gold),
+      ),
     ],
   );
 }
@@ -200,12 +495,29 @@ class _RuneRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final icon = RuneIcon(rune: rune, size: size);
     return Padding(
       padding: const EdgeInsets.only(left: 8),
       child: Row(
         spacing: 12,
         children: [
-          RuneIcon(rune: rune, size: size),
+          if (emphasis)
+            // A runa principal num anel dourado.
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: BrandColors.gold, width: 2),
+                boxShadow: [
+                  BoxShadow(
+                    color: BrandColors.gold.withValues(alpha: 0.25),
+                    blurRadius: 10,
+                  ),
+                ],
+              ),
+              child: Padding(padding: const EdgeInsets.all(2), child: icon),
+            )
+          else
+            icon,
           Expanded(
             child: Text(
               rune.name,
@@ -218,28 +530,60 @@ class _RuneRow extends StatelessWidget {
   }
 }
 
-class _Items extends StatelessWidget {
-  const _Items({required this.science});
+/// Grade de habilidades como no cliente: uma linha por tecla (Q, W, E, R) e
+/// uma coluna por nível, com a casa do nível marcada.
+class _SkillGrid extends StatelessWidget {
+  const _SkillGrid({required this.skills});
 
-  final ScienceBuild science;
+  final String skills;
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    Widget row(String order, ScienceItem item) => Row(
-      spacing: 12,
-      children: [
-        SizedBox(width: 44, child: Text(order, style: text.labelMedium)),
-        ScienceItemIcon(item: item, size: 40),
-        Expanded(child: Text(item.name, style: text.bodyMedium)),
-      ],
-    );
-    return Column(
-      spacing: 8,
-      children: [
-        for (final (i, item) in science.items.indexed) row('${i + 1}º', item),
-        if (science.boots case final boots?) row('Botas', boots),
-      ],
+    final levels = skills.split('');
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const label = 22.0;
+        const gap = 2.0;
+        final cell = ((constraints.maxWidth - label) / 18 - gap).clamp(
+          10.0,
+          22.0,
+        );
+        return Column(
+          spacing: gap,
+          children: [
+            for (final key in 'QWER'.split(''))
+              Row(
+                children: [
+                  SizedBox(
+                    width: label,
+                    child: Text(
+                      key,
+                      style: TextStyle(
+                        fontFamily: 'Cardo',
+                        fontWeight: FontWeight.w700,
+                        color: key == 'R' ? BrandColors.red : BrandColors.gold,
+                      ),
+                    ),
+                  ),
+                  for (final (i, upped) in levels.indexed)
+                    Padding(
+                      padding: const EdgeInsets.only(right: gap),
+                      child: upped == key
+                          ? Tooltip(
+                              message: 'Nível ${i + 1}',
+                              child: _SkillCell(
+                                size: cell,
+                                level: i + 1,
+                                ultimate: key == 'R',
+                              ),
+                            )
+                          : _SkillCell(size: cell),
+                    ),
+                ],
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -256,4 +600,38 @@ class _Message extends StatelessWidget {
       child: Text(message, textAlign: TextAlign.center),
     ),
   );
+}
+
+class _SkillCell extends StatelessWidget {
+  const _SkillCell({required this.size, this.level, this.ultimate = false});
+
+  final double size;
+  final int? level; // null = casa vazia
+  final bool ultimate;
+
+  @override
+  Widget build(BuildContext context) {
+    final edge = ultimate ? BrandColors.red : BrandColors.gold;
+    return Container(
+      width: size,
+      height: size + 4,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: level == null
+            ? BrandColors.navyLight
+            : (ultimate ? BrandColors.redDark : BrandColors.goldDark),
+        border: level == null ? null : Border.all(color: edge),
+      ),
+      child: level == null
+          ? null
+          : Text(
+              '$level',
+              style: TextStyle(
+                fontSize: size * 0.5,
+                color: BrandColors.goldLight,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+    );
+  }
 }

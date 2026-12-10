@@ -175,6 +175,7 @@ void main() {
 
     expect(find.text('Build'), findsOneWidget);
     expect(find.text('Malphite AP no Mid'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Escalamento de Vida'), 200);
     expect(find.text('Feitiçaria'), findsOneWidget);
     expect(find.text('Cometa Arcano'), findsOneWidget);
     expect(find.text('Chamuscar'), findsOneWidget);
@@ -186,10 +187,79 @@ void main() {
       find.text('Página usada em 9 de 12 partidas desta build.'),
       findsOneWidget,
     );
-    await tester.scrollUntilVisible(find.text('Botas'), 200);
-    expect(find.text('1º'), findsOneWidget);
-    expect(find.text('Capuz da Morte'), findsOneWidget);
-    expect(find.text('Sapatos do Feiticeiro'), findsOneWidget);
+  });
+
+  testWidgets(
+    'build: 3 itens principais valem no squad, botas à parte e o resto sugerido',
+    (tester) async {
+      final malphite =
+          science(
+            'Malphite AP no Mid',
+            'Malphite',
+            ScienceRole.middle,
+          ).copyWith(
+            items: [
+              item(3089, 'Capuz da Morte'),
+              item(3157, 'Ampulheta de Zhonya'),
+              item(6653, 'Tormento de Liandry'),
+            ],
+            nextItems: [
+              NextItemSlot(
+                games: 8,
+                options: [
+                  ItemOption(item: item(3135, 'Cajado do Vazio'), games: 6),
+                  ItemOption(item: item(4645, 'Chama Sombria'), games: 2),
+                ],
+              ),
+              NextItemSlot(
+                games: 5,
+                options: [
+                  ItemOption(item: item(3102, 'Véu da Banshee'), games: 3),
+                ],
+              ),
+            ],
+          );
+      await openSciences(
+        tester,
+        FakeScienceRepository(
+          board: SciencesBoard(
+            patch: '16.23',
+            updatedAt: DateTime.now(),
+            builds: [malphite],
+          ),
+        ),
+      );
+      await tester.tap(find.text('Ver build'));
+      await pumpFrames(tester);
+
+      expect(find.text('ITENS PRINCIPAIS'), findsOneWidget);
+      for (final order in ['1º', '2º', '3º']) {
+        expect(find.text(order), findsOneWidget);
+      }
+      expect(find.text('Tormento de Liandry'), findsOneWidget);
+      expect(find.textContaining('Estes 3 valem para o bônus'), findsOneWidget);
+      expect(find.text('Botas'), findsOneWidget);
+      expect(find.text('Sapatos do Feiticeiro'), findsOneWidget);
+      expect(find.textContaining('Fora da contagem'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('Véu da Banshee'), 200);
+      expect(find.text('4º'), findsOneWidget);
+      expect(find.text('Cajado do Vazio'), findsOneWidget);
+      expect(find.text('75% das partidas'), findsOneWidget);
+      expect(find.byTooltip('Chama Sombria'), findsOneWidget);
+      expect(find.text('25%'), findsOneWidget);
+      expect(find.text('5º'), findsOneWidget);
+      expect(find.text('60% das partidas'), findsOneWidget);
+    },
+  );
+
+  testWidgets('build sem o resto ainda: explica', (tester) async {
+    await openSciences(tester, FakeScienceRepository(board: board()));
+    await tester.tap(find.text('Malphite AP no Mid'));
+    await pumpFrames(tester);
+
+    expect(find.textContaining('Estes 2 valem para o bônus'), findsOneWidget);
+    expect(find.textContaining('passam do 2º item'), findsOneWidget);
   });
 
   testWidgets('sem a página completa: mostra a runa principal e explica', (
@@ -215,6 +285,7 @@ void main() {
     await pumpFrames(tester);
 
     expect(find.text('Build'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Cometa Arcano'), 200);
     expect(find.text('Cometa Arcano'), findsOneWidget);
     expect(find.textContaining('A página completa aparece'), findsOneWidget);
   });
@@ -254,6 +325,20 @@ void main() {
       'pickRate': 0.04,
       'banRate': 0,
       'id': '54_${role}_3089_3157',
+      'nextItems': [
+        {
+          'games': 8,
+          'options': [
+            {
+              'id': 3135,
+              'name': 'Cajado do Vazio',
+              'iconUrl': null,
+              'games': 6,
+            },
+          ],
+        },
+        {'games': 0, 'options': <Object?>[]}, // vazia: ignorada
+      ],
       'keystone': {'id': 8229, 'name': 'Cometa Arcano', 'iconUrl': null},
       'runes': {
         'primaryStyle': {
@@ -302,6 +387,10 @@ void main() {
     expect(read.runes?.secondary, hasLength(2));
     expect(read.runes?.shards.last.id, 5001);
     expect(read.runes?.games, 7);
+    expect(read.nextItems, hasLength(1));
+    expect(read.nextItems.single.main.item.name, 'Cajado do Vazio');
+    expect(read.nextItems.single.main.games, 6);
+    expect(read.nextItems.single.games, 8);
   });
 
   test(
@@ -335,6 +424,7 @@ void main() {
       expect(build.id, 'Malphite-MIDDLE-3089-3157');
       expect(build.keystone, isNull);
       expect(build.runes, isNull);
+      expect(build.nextItems, isEmpty);
     },
   );
 
