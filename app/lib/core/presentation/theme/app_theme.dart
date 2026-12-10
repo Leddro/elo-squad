@@ -145,7 +145,9 @@ abstract final class AppTheme {
         selectedColor: BrandColors.gold.withValues(alpha: 0.22),
         side: const BorderSide(color: BrandColors.goldDark),
         shape: _bevel,
-        labelStyle: const TextStyle(color: BrandColors.goldLight),
+        // Parte do labelLarge (o padrão dos chips): um TextStyle vazio aqui
+        // SUBSTITUI o padrão e perde a fonte e o tamanho do tema.
+        labelStyle: text.labelLarge?.copyWith(color: BrandColors.goldLight),
         checkmarkColor: BrandColors.gold,
       ),
       dialogTheme: const DialogThemeData(
