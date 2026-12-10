@@ -3,33 +3,47 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/presentation/failure_messages.dart';
 import '../../../../core/presentation/formatters.dart';
+import '../../../../core/presentation/widgets/hextech_decor.dart';
 import '../../domain/entities/match_history.dart';
 import '../providers/match_history_providers.dart';
 import 'match_tile.dart';
 
 /// A seção "Partidas recentes", feita para ficar DENTRO de uma rolagem maior
-/// (o CustomScrollView da tela de perfil).
+/// (o CustomScrollView da tela de perfil ou da home).
 ///
 /// SLIVER: um pedaço de uma área rolável. Uma lista comum (ListView) dentro de
 /// outra rolagem teria de construir TODOS os itens de uma vez; um sliver deixa
 /// a rolagem de fora construir só os itens perto da tela (lazy).
+///
+/// Dois modos, por [fetchOnOpen]:
+/// - true (perfil buscado): abrir já atualiza a primeira página
+///   (stale-while-revalidate) e a rolagem busca páginas antigas sozinha.
+/// - false (home): só lê o cache. Quem atualiza é o botão "Atualizar" da
+///   tela; no fim do cache, buscar partidas mais antigas é um toque do
+///   usuário, nunca a rolagem.
 class MatchHistorySliver extends ConsumerWidget {
-  const MatchHistorySliver({super.key, required this.puuid});
+  const MatchHistorySliver({
+    super.key,
+    required this.puuid,
+    this.fetchOnOpen = true,
+  });
 
   final String puuid;
+  final bool fetchOnOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final history = ref.watch(matchHistoryProvider(puuid));
-    // Observar o refresh também o DISPARA: ao abrir o perfil, a primeira
-    // página é atualizada em segundo plano, com o cache já na tela.
-    final refresh = ref.watch(matchRefreshProvider(puuid));
+    // Observar o refresh também o DISPARA: por isso a home nem olha para ele.
+    final refresh = fetchOnOpen
+        ? ref.watch(matchRefreshProvider(puuid))
+        : const AsyncData<void>(null);
     final loadMore = ref.watch(matchLoadMoreProvider(puuid));
 
     // SliverMainAxisGroup: junta vários slivers (título + lista) num só.
     return SliverMainAxisGroup(
       slivers: [
-        const SliverToBoxAdapter(child: _SectionTitle('Partidas recentes')),
+        const SliverToBoxAdapter(child: HextechHeading('Partidas recentes')),
         ...switch (history) {
           AsyncValue(:final value?) => _loaded(ref, value, refresh, loadMore),
           // Erro ao LER o banco local (raro): tenta abrir o Stream de novo.
@@ -55,11 +69,14 @@ class MatchHistorySliver extends ConsumerWidget {
   ) {
     final refreshError = refresh.isLoading ? null : refresh.error;
 
-    // Nada salvo ainda: depende só da primeira busca.
+    // Nada salvo ainda.
     if (history.neverLoaded) {
       return [
         SliverToBoxAdapter(
-          child: refreshError == null
+          child: !fetchOnOpen
+              // Home: nada é buscado sozinho; explica como trazer.
+              ? const _NothingSavedYet()
+              : refreshError == null
               ? const MatchListSkeleton()
               : _ErrorCard(
                   message: shortFailureMessage(refreshError),
@@ -88,78 +105,148 @@ class MatchHistorySliver extends ConsumerWidget {
         )
       else
         // builder: só constrói os itens perto da tela. O ÚLTIMO item é o
-        // rodapé (+1), que dispara a próxima página quando é construído.
+        // rodapé (+1), que pede mais partidas quando é construído.
         //
-        // A cada página nova, o rodapé vai para um índice novo, e o
-        // SliverList cria um elemento novo para ele: o sentinela nasce de
-        // novo e dispara. (Limite conhecido: se uma página trouxer só
-        // partidas repetidas, a contagem não muda e o indicador fica girando
-        // até o usuário rolar. Disparar a cada redesenho seria pior: num caso
-        // assim, viraria um loop de requisições.)
+        // A cada leva nova, o rodapé vai para um índice novo (e a chave dele
+        // muda), então o sentinela nasce de novo e dispara. (Limite
+        // conhecido: se uma página do proxy trouxer só partidas repetidas, a
+        // contagem não muda e o indicador fica girando até o usuário rolar.
+        // Disparar a cada redesenho seria pior: viraria um loop de
+        // requisições.)
         SliverList.builder(
           itemCount: matches.length + 1,
           itemBuilder: (context, index) => index < matches.length
               ? MatchTile(match: matches[index])
-              : _ListFooter(
-                  hasMore: history.hasMore,
-                  loadMore: loadMore,
-                  onLoadMore: () => ref
-                      .read(matchLoadMoreProvider(puuid).notifier)
-                      .loadMore(),
-                ),
+              : _footer(ref, history, loadMore),
         ),
     ];
   }
-}
 
-/// Fim da lista: carregando a próxima página, erro, ou "acabou".
-class _ListFooter extends StatelessWidget {
-  const _ListFooter({
-    required this.hasMore,
-    required this.loadMore,
-    required this.onLoadMore,
-  });
-
-  final bool hasMore;
-  final AsyncValue<void> loadMore;
-  final VoidCallback onLoadMore;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!hasMore) {
-      return const Padding(
-        padding: EdgeInsets.all(16),
-        child: Center(child: Text('Fim do histórico')),
+  Widget _footer(
+    WidgetRef ref,
+    MatchHistory history,
+    AsyncValue<void> loadMore,
+  ) {
+    final count = history.matches.length;
+    // 1. Ainda há partidas no aparelho: mostra mais, sem rede.
+    if (history.hasMoreCached) {
+      return _LoadMoreSentinel(
+        key: ValueKey(('cache', count)),
+        onVisible: () => ref.read(matchWindowProvider(puuid).notifier).grow(),
       );
     }
+    void fetchOlder() =>
+        ref.read(matchLoadMoreProvider(puuid).notifier).loadMore();
+
+    // 2. Acabou o cache e o histórico também: fim.
+    if (!history.hasMore) return const _EndOfHistory();
+
+    // 3. Acabou o cache, mas há partidas mais antigas no proxy.
     // Falhou: espera o usuário pedir. Tentar sozinho, num 429, viraria um
     // loop de requisições piorando o próprio rate limit.
     if (loadMore case AsyncValue(:final error?, isLoading: false)) {
-      return Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          children: [
-            Text(shortFailureMessage(error), textAlign: TextAlign.center),
-            TextButton.icon(
-              onPressed: onLoadMore,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Tentar de novo'),
-            ),
-          ],
-        ),
+      return _LoadMoreError(
+        message: shortFailureMessage(error),
+        onRetry: fetchOlder,
       );
     }
-    return _LoadMoreSentinel(onVisible: onLoadMore);
+    // Rolagem automática: o MESMO sentinela (mesma chave) continua na tela
+    // enquanto carrega. Trocá-lo por outro widget e voltar faria um
+    // sentinela novo disparar de novo pela mesma página.
+    if (fetchOnOpen) {
+      return _LoadMoreSentinel(
+        key: ValueKey(('proxy', count)),
+        onVisible: fetchOlder,
+      );
+    }
+    if (loadMore.isLoading) return const _FooterSpinner();
+    return _FetchOlderButton(onPressed: fetchOlder);
   }
 }
 
+/// Home sem nada salvo: diz o que fazer, em vez de buscar sozinha.
+class _NothingSavedYet extends StatelessWidget {
+  const _NothingSavedYet();
+
+  @override
+  Widget build(BuildContext context) => const Card(
+    child: ListTile(
+      leading: Icon(Icons.history_toggle_off),
+      title: Text('Nenhuma partida salva neste aparelho.'),
+      subtitle: Text('Toque em Atualizar para buscar as suas partidas.'),
+    ),
+  );
+}
+
+class _EndOfHistory extends StatelessWidget {
+  const _EndOfHistory();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.all(16),
+    child: Center(child: Text('Fim do histórico')),
+  );
+}
+
+class _FooterSpinner extends StatelessWidget {
+  const _FooterSpinner();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.all(16),
+    child: Center(child: CircularProgressIndicator()),
+  );
+}
+
+/// Fim do cache na home: buscar partidas mais antigas é um pedido explícito.
+class _FetchOlderButton extends StatelessWidget {
+  const _FetchOlderButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Center(
+      child: OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: const Icon(Icons.expand_more),
+        label: const Text('Buscar partidas mais antigas'),
+      ),
+    ),
+  );
+}
+
+class _LoadMoreError extends StatelessWidget {
+  const _LoadMoreError({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(8),
+    child: Column(
+      children: [
+        Text(message, textAlign: TextAlign.center),
+        TextButton.icon(
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Tentar de novo'),
+        ),
+      ],
+    ),
+  );
+}
+
 /// SENTINELA da rolagem infinita: um item que, ao ser construído (ou seja,
-/// quando o usuário rola até perto do fim), pede a próxima página.
+/// quando o usuário rola até perto do fim), pede mais partidas: do cache
+/// (cresce a janela) ou do proxy (próxima página).
 ///
 /// Funciona também quando a lista é curta e nem dá para rolar: o sentinela já
 /// nasce visível e dispara sozinho.
 class _LoadMoreSentinel extends StatefulWidget {
-  const _LoadMoreSentinel({required this.onVisible});
+  const _LoadMoreSentinel({super.key, required this.onVisible});
 
   final VoidCallback onVisible;
 
@@ -182,18 +269,6 @@ class _LoadMoreSentinelState extends State<_LoadMoreSentinel> {
   Widget build(BuildContext context) => const Padding(
     padding: EdgeInsets.all(16),
     child: Center(child: CircularProgressIndicator()),
-  );
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Text(title, style: Theme.of(context).textTheme.titleMedium),
   );
 }
 

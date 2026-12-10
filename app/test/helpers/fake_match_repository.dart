@@ -23,10 +23,23 @@ class FakeMatchRepository implements MatchRepository {
     _changes.add(history);
   }
 
+  /// Os limites pedidos a cada leitura (a rolagem infinita do cache).
+  final limits = <int?>[];
+
   @override
-  Stream<MatchHistory> watchHistory(String puuid) async* {
-    yield _saved; // emite na hora, como o drift
-    yield* _changes.stream;
+  Stream<MatchHistory> watchHistory(String puuid, {int? limit}) async* {
+    limits.add(limit);
+    yield _window(_saved, limit); // emite na hora, como o drift
+    yield* _changes.stream.map((history) => _window(history, limit));
+  }
+
+  /// Aplica o limite como o banco: as [limit] mais recentes + hasMoreCached.
+  static MatchHistory _window(MatchHistory history, int? limit) {
+    if (limit == null || history.matches.length <= limit) return history;
+    return history.copyWith(
+      matches: history.matches.sublist(0, limit),
+      hasMoreCached: true,
+    );
   }
 
   @override

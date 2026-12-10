@@ -11,7 +11,11 @@ import '../entities/match_history.dart';
 /// Sem internet, a tela continua mostrando o que já estava salvo.
 abstract interface class MatchRepository {
   /// O histórico salvo de [puuid]. Emite na hora e a cada mudança no banco.
-  Stream<MatchHistory> watchHistory(String puuid);
+  ///
+  /// Com [limit], devolve só as [limit] partidas mais recentes e marca
+  /// [MatchHistory.hasMoreCached] se houver mais salvas: a rolagem infinita
+  /// lê o cache aos poucos, sem montar o histórico inteiro de uma vez.
+  Stream<MatchHistory> watchHistory(String puuid, {int? limit});
 
   /// Busca as partidas mais recentes no proxy e grava no banco.
   ///

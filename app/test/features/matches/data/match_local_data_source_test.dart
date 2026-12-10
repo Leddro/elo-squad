@@ -168,4 +168,34 @@ void main() {
     expect(emissions.current.matches, hasLength(5));
     expect(emissions.current.hasMore, isFalse);
   });
+
+  group('leitura limitada (rolagem infinita do cache)', () {
+    test('lê só as mais recentes e avisa que há mais salvas', () async {
+      await saveFirst(pageOf([5, 4, 3, 2, 1]));
+
+      final history = await local.watchHistory(fulano, limit: 3).first;
+
+      expect(idsOf(history.matches), ['BR1_5', 'BR1_4', 'BR1_3']);
+      expect(history.hasMoreCached, isTrue);
+      expect(history.hasMore, isTrue); // o proxy ainda tem mais, à parte
+    });
+
+    test('limite do tamanho exato do cache: nada a mais salvo', () async {
+      await saveFirst(pageOf([3, 2, 1]));
+
+      final history = await local.watchHistory(fulano, limit: 3).first;
+
+      expect(history.matches, hasLength(3));
+      expect(history.hasMoreCached, isFalse);
+    });
+
+    test('sem limite: tudo, como antes', () async {
+      await saveFirst(pageOf([3, 2, 1]));
+
+      final history = await read();
+
+      expect(history.matches, hasLength(3));
+      expect(history.hasMoreCached, isFalse);
+    });
+  });
 }

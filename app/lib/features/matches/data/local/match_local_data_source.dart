@@ -17,11 +17,14 @@ final class MatchLocalDataSource {
 
   /// Emite o histórico na hora e de novo a cada escrita nas duas tabelas.
   ///
+  /// [limit]: lê só as partidas mais recentes. Pede UMA linha a mais para
+  /// saber, sem um COUNT separado, se ainda há partidas salvas depois delas.
+  ///
   /// LEFT JOIN: parte do estado do jogador (MatchHistories) e junta as
   /// partidas dele. "LEFT" porque o estado aparece mesmo sem nenhuma partida
   /// (jogador que nunca jogou). Como a consulta lê as duas tabelas, o `watch`
   /// do drift reage a escritas em qualquer uma delas.
-  Stream<MatchHistory> watchHistory(String puuid) {
+  Stream<MatchHistory> watchHistory(String puuid, {int? limit}) {
     final matches = _db.cachedMatches;
     final histories = _db.matchHistories;
 
@@ -31,19 +34,22 @@ final class MatchLocalDataSource {
           ])
           ..where(histories.puuid.equals(puuid))
           ..orderBy([OrderingTerm.desc(matches.playedAt)]);
+    if (limit != null) query.limit(limit + 1);
 
     return query.watch().map((rows) {
       if (rows.isEmpty) return MatchHistory.empty; // nunca buscado
 
       final state = rows.first.readTable(histories);
+      final saved = [
+        for (final row in rows)
+          if (row.readTableOrNull(matches) case final match?) _toEntity(match),
+      ];
+      final hasMoreCached = limit != null && saved.length > limit;
       return MatchHistory(
-        matches: [
-          for (final row in rows)
-            if (row.readTableOrNull(matches) case final match?)
-              _toEntity(match),
-        ],
+        matches: hasMoreCached ? saved.sublist(0, limit) : saved,
         hasMore: !state.reachedEnd,
         refreshedAt: state.refreshedAt.toUtc(),
+        hasMoreCached: hasMoreCached,
       );
     });
   }

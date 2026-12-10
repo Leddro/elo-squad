@@ -19,8 +19,8 @@ final class MatchRepositoryImpl implements MatchRepository {
   final DateTime Function() _clock;
 
   @override
-  Stream<MatchHistory> watchHistory(String puuid) => _local
-      .watchHistory(puuid)
+  Stream<MatchHistory> watchHistory(String puuid, {int? limit}) => _local
+      .watchHistory(puuid, limit: limit)
       // Um erro do banco vira Failure, como nos outros métodos.
       .handleError(
         (Object e, StackTrace st) =>
