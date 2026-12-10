@@ -3,11 +3,10 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/brand_colors.dart';
-import 'elo_squad_logo.dart';
 
-/// Fundo das telas principais: gradiente azul-marinho, brilhos suaves, uma
-/// trama de hexágonos que some para baixo e o brasão do app como marca
-/// d'água. Tudo desenhado em código: nenhuma arte de terceiros.
+/// Fundo das telas principais: gradiente azul-marinho que escurece para
+/// baixo, brilhos suaves e uma trama de hexágonos que some até a metade da
+/// tela. Tudo desenhado em código: nenhuma arte de terceiros.
 ///
 /// O fundo fica PARADO enquanto o conteúdo ([child]) rola por cima.
 class HextechBackdrop extends StatelessWidget {
@@ -21,20 +20,6 @@ class HextechBackdrop extends StatelessWidget {
     children: [
       const ExcludeSemantics(
         child: RepaintBoundary(child: CustomPaint(painter: _BackdropPainter())),
-      ),
-      // Marca d'água: o brasão grande, quase transparente, saindo pela
-      // direita da tela.
-      const Positioned(
-        right: -110,
-        top: 150,
-        child: IgnorePointer(
-          child: ExcludeSemantics(
-            child: Opacity(
-              opacity: 0.06,
-              child: EloSquadEmblem(size: 340, wings: true),
-            ),
-          ),
-        ),
       ),
       child,
     ],
