@@ -19,6 +19,10 @@ abstract class MatchHistory with _$MatchHistory {
     /// Quando a primeira página foi atualizada pela última vez.
     /// null = este jogador nunca foi buscado neste aparelho.
     required DateTime? refreshedAt,
+
+    /// true quando há mais partidas SALVAS além das que vieram nesta leitura
+    /// (a leitura foi limitada). A tela mostra mais sem chamar a rede.
+    @Default(false) bool hasMoreCached,
   }) = _MatchHistory;
 
   /// Estado inicial de um jogador sem nada no cache.

@@ -5,10 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/match_data_providers.dart';
 import '../../domain/entities/match_history.dart';
 
-// Três providers, um para cada pergunta que a tela faz:
+// Um provider para cada pergunta que a tela faz:
 //   1. O que está salvo?               → matchHistoryProvider   (leitura)
-//   2. A atualização deu certo?        → matchRefreshProvider   (escrita)
-//   3. A próxima página deu certo?     → matchLoadMoreProvider  (escrita)
+//   2. Quanto do que está salvo mostrar? → matchWindowProvider  (tela)
+//   3. A atualização deu certo?        → matchRefreshProvider   (escrita)
+//   4. A próxima página deu certo?     → matchLoadMoreProvider  (escrita)
 //
 // Repare que (2) e (3) NÃO devolvem partidas: elas chegam pelo (1), que
 // observa o banco (fonte única da verdade).
@@ -17,11 +18,36 @@ import '../../domain/entities/match_history.dart';
 ///
 /// StreamProvider: igual ao FutureProvider, mas para um Stream. O AsyncValue
 /// muda a cada evento do Stream, e a tela se redesenha.
+///
+/// Lê só a JANELA ([matchWindowProvider]) das partidas mais recentes. Quando a
+/// janela cresce, a consulta é refeita com o limite novo; enquanto isso o
+/// AsyncValue mantém a lista anterior, então a tela não pisca.
 final matchHistoryProvider = StreamProvider.autoDispose
-    .family<MatchHistory, String>(
-      (ref, puuid) => ref.watch(matchRepositoryProvider).watchHistory(puuid),
-      retry: (_, _) => null,
-    );
+    .family<MatchHistory, String>((ref, puuid) {
+      final limit = ref.watch(matchWindowProvider(puuid));
+      return ref
+          .watch(matchRepositoryProvider)
+          .watchHistory(puuid, limit: limit);
+    }, retry: (_, _) => null);
+
+/// Quantas partidas SALVAS a tela lê do banco. Cresce de [MatchWindow.step]
+/// em [MatchWindow.step] conforme o usuário rola: é a rolagem infinita do
+/// cache, que não chama a rede.
+final matchWindowProvider = NotifierProvider.autoDispose
+    .family<MatchWindow, int, String>(MatchWindow.new);
+
+class MatchWindow extends Notifier<int> {
+  MatchWindow(this.puuid);
+
+  final String puuid;
+
+  static const step = 20;
+
+  @override
+  int build() => step;
+
+  void grow() => state += step;
+}
 
 /// A atualização da primeira página. Roda quando a tela começa a observar
 /// (abrir o perfil) e de novo a cada `ref.invalidate` (puxar para atualizar).

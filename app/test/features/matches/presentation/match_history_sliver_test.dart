@@ -12,6 +12,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../helpers/fake_match_repository.dart';
 import '../../../helpers/matches.dart';
 
+import 'package:elo_squad/features/matches/presentation/providers/match_history_providers.dart';
+
 void main() {
   late FakeMatchRepository repository;
 
@@ -25,14 +27,22 @@ void main() {
   /// Nunca termina: simula uma requisição em andamento.
   Future<void> pending() => Completer<void>().future;
 
-  Future<void> pumpSection(WidgetTester tester) async {
+  Future<void> pumpSection(
+    WidgetTester tester, {
+    bool fetchOnOpen = true,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [matchRepositoryProvider.overrideWithValue(repository)],
-        child: const MaterialApp(
+        child: MaterialApp(
           home: Scaffold(
             body: CustomScrollView(
-              slivers: [MatchHistorySliver(puuid: 'puuid-123')],
+              slivers: [
+                MatchHistorySliver(
+                  puuid: 'puuid-123',
+                  fetchOnOpen: fetchOnOpen,
+                ),
+              ],
             ),
           ),
         ),
@@ -197,4 +207,96 @@ void main() {
     expect(find.text('6/4/3 · KDA 2,3 · 180 CS'), findsOneWidget);
     expect(find.text('20:00'), findsOneWidget);
   });
+
+  group('janela do cache (rolagem infinita sem rede)', () {
+    testWidgets('lê só as 20 mais recentes do banco no começo', (tester) async {
+      repository = FakeMatchRepository(saved(pageOf(range(45))));
+
+      await pumpSection(tester);
+
+      expect(repository.limits.first, MatchWindow.step);
+    });
+
+    testWidgets('rolar até o fim da janela: lê mais do cache, sem rede', (
+      tester,
+    ) async {
+      repository = FakeMatchRepository(saved(pageOf(range(25))));
+      await pumpSection(tester, fetchOnOpen: false);
+      expect(repository.limits, [MatchWindow.step]);
+
+      // Rola até o rodapé das 20 primeiras: o sentinela nasce e pede mais.
+      for (var i = 0; i < 6; i++) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));
+        await tester.pump();
+      }
+      await tester.pump();
+
+      expect(repository.limits, [MatchWindow.step, MatchWindow.step * 2]);
+      expect(repository.loadMoreCalls, 0);
+      expect(repository.refreshCalls, 0);
+
+      // As 25 salvas cabem na janela nova: no fim, o botão para a rede.
+      await tester.scrollUntilVisible(
+        find.text('Buscar partidas mais antigas'),
+        300,
+      );
+      expect(repository.loadMoreCalls, 0);
+    });
+  });
+
+  group('home (fetchOnOpen: false): só o cache, rede só no toque', () {
+    testWidgets('abrir NÃO atualiza nem busca páginas', (tester) async {
+      repository = FakeMatchRepository(saved(pageOf([3, 2, 1])));
+
+      await pumpSection(tester, fetchOnOpen: false);
+
+      expect(find.textContaining('Vitória'), findsNWidgets(3));
+      expect(repository.refreshCalls, 0);
+      expect(repository.loadMoreCalls, 0);
+    });
+
+    testWidgets('nada salvo: explica como trazer, sem esqueleto', (
+      tester,
+    ) async {
+      repository = FakeMatchRepository();
+
+      await pumpSection(tester, fetchOnOpen: false);
+
+      expect(
+        find.text('Nenhuma partida salva neste aparelho.'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Carregando partidas'), findsNothing);
+      expect(repository.refreshCalls, 0);
+    });
+
+    testWidgets('fim do cache: botão busca as mais antigas, UMA vez', (
+      tester,
+    ) async {
+      repository = FakeMatchRepository(saved(pageOf([3, 2, 1])))
+        ..onLoadMore = pending;
+
+      await pumpSection(tester, fetchOnOpen: false);
+      await tester.tap(find.text('Buscar partidas mais antigas'));
+      await tester.pump();
+
+      expect(repository.loadMoreCalls, 1);
+      // Carregando: o botão some (não dá para pedir duas vezes).
+      expect(find.text('Buscar partidas mais antigas'), findsNothing);
+    });
+
+    testWidgets('histórico acabou: sem botão, mostra o fim', (tester) async {
+      repository = FakeMatchRepository(
+        saved(pageOf([3, 2, 1]), hasMore: false),
+      );
+
+      await pumpSection(tester, fetchOnOpen: false);
+
+      expect(find.text('Buscar partidas mais antigas'), findsNothing);
+      expect(find.text('Fim do histórico'), findsOneWidget);
+    });
+  });
 }
+
+/// [n] partidas, da mais nova para a mais antiga.
+List<int> range(int n) => [for (var i = n; i >= 1; i--) i];
