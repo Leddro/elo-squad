@@ -185,6 +185,25 @@ def test_ciencia_e_a_build_incomum_que_ganha() -> None:
     assert s.items == [3089, 3157, 6653] and s.boots == 3020 and s.max_order == "Q > E > W"
 
 
+def test_tres_itens_principais_sem_botas_e_a_sugestao_do_resto() -> None:
+    build = ap_mid(12, 9)
+    build.thirds = Counter({6653: 4, 3068: 3, 3075: 3})  # 3º dividido: vale o mais comprado
+    build.later = [Counter({3031: 6, 3068: 2}), Counter({3031: 3, 3075: 2, 6653: 1}), Counter()]
+    [s] = pick_sciences([build], [baseline()], PatchChanges(), CATALOG, {MALPHITE: "Malphite"})
+
+    assert s.items == [3089, 3157, 6653] and s.boots == 3020
+    # 5º: o Gume já é o 4º e o Liandry é principal, então sobra a Armadura.
+    assert [(slot.games, slot.options) for slot in s.next_items] == [(8, [(3031, 6), (3068, 2)]), (6, [(3075, 2)])]
+
+
+def test_sem_terceiro_item_nao_ha_sugestao() -> None:
+    build = ap_mid(12, 9)
+    build.thirds = Counter()
+    build.later[0][3031] = 5
+    [s] = pick_sciences([build], [baseline()], PatchChanges(), CATALOG, {MALPHITE: "Malphite"})
+    assert s.items == [3089, 3157] and s.next_items == []
+
+
 def test_poucas_partidas_sem_especialista_nao_entra() -> None:
     names = {MALPHITE: "Malphite"}
     assert pick_sciences([ap_mid(5, 5)], [baseline()], PatchChanges(), CATALOG, names) == []
@@ -406,6 +425,7 @@ def test_coleta_encontra_o_monochamp_grava_e_publica() -> None:
     assert build["roleName"] == "Mid"
     assert [i["name"] for i in build["items"]] == ["Capuz da Morte", "Ampulheta de Zhonya", "Tormento de Liandry"]
     assert build["boots"]["name"] == "Sapatos do Feiticeiro"
+    assert build["nextItems"] == []  # ninguém passou do 3º item
     assert build["skills"] == SKILLS and build["maxOrder"] == "Q > E > W"
     assert build["championIconUrl"].endswith("/img/champion/Malphite.png")
     assert build["id"] == f"{MALPHITE}_MIDDLE_3089_3157"
@@ -496,6 +516,20 @@ def test_agregador_soma_por_build() -> None:
 
     [stats] = agg.builds.values()
     assert (stats.games, stats.wins, stats.thirds[6653], stats.boots[3020]) == (2, 2, 2, 2)
+    assert stats.later == [Counter(), Counter(), Counter()]  # só 3 itens completos
+
+
+def test_agregador_conta_do_quarto_ao_sexto_item() -> None:
+    agg = Aggregator()
+    match = make_match("BR1_1", [player("eu", MALPHITE, "MIDDLE", True, [])])
+    compras = [*AP_PURCHASES, 3031, 3068, 3075]
+    sample = extract_build(match, make_timeline("eu", compras, SKILLS), "eu", CATALOG)
+    assert sample is not None and sample.items == (3089, 3157, 6653, 3031, 3068, 3075)
+    agg.add_sample(sample)
+
+    [stats] = agg.builds.values()
+    assert stats.later == [Counter({3031: 1}), Counter({3068: 1}), Counter({3075: 1})]
+    assert 3020 not in sample.items  # botas nunca entram na sequência
 
 
 # ---------- Runas ----------
@@ -564,9 +598,13 @@ def test_bloco_de_builds_guarda_e_soma() -> None:
     saved = BuildStats("16.23", MALPHITE, "MIDDLE", (3089, 3157), 4, 3, Counter({6653: 4}), Counter({3020: 4}),
                        Counter({SKILLS: 4}), Counter({8229: 4}), Counter({PAGE: 4}))
     saved.players, saved.player_wins = Counter({"abc": 4}), Counter({"abc": 3})
+    saved.later = [Counter({3031: 3}), Counter({3068: 2}), Counter()]
     assert unpack("16.23", MALPHITE, pack([saved])) == [saved]
     antigo = zlib.compress(b'[["MIDDLE",3089,3157,4,3,{},{},{},{},{}]]')  # sem os jogadores
     assert unpack("16.23", MALPHITE, antigo)[0].players == Counter()
+    sem_resto = zlib.compress(b'[["MIDDLE",3089,3157,4,3,{},{},{},{},{},{"abc":[4,3]}]]')  # sem o 4º ao 6º
+    [build] = unpack("16.23", MALPHITE, sem_resto)
+    assert build.players == Counter({"abc": 4}) and build.later == [Counter(), Counter(), Counter()]
 
     outra = ap_mid(1, 0, core=(3157, 3089))
     merged = {b.core: b for b in merge_builds([saved], [ap_mid(2, 1), outra])}

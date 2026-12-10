@@ -8,7 +8,7 @@ vitória, de preferência a dos especialistas, NÃO decide quem entra: só o tie
 
 import math
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from app.science.aggregate import BuildStats, ChampionStats
 from app.science.items import ItemCatalog
@@ -28,12 +28,24 @@ ROLE_NAMES = {"TOP": "Top", "JUNGLE": "Selva", "MIDDLE": "Mid", "BOTTOM": "Bot",
 _ROLE_PHRASE = {"TOP": "no Top", "JUNGLE": "na Selva", "MIDDLE": "no Mid", "BOTTOM": "no Bot", "UTILITY": "de Suporte"}
 
 
+MAX_OPTIONS = 3  # por posição depois do 3º item: a mais comprada e até 2 alternativas
+
+
+@dataclass(frozen=True, slots=True)
+class NextSlot:
+    """O que a build compra numa posição depois dos 3 itens principais."""
+    games: int                      # partidas que chegaram a essa posição
+    options: list[tuple[int, int]]  # (item, partidas), do mais comprado ao menos
+
+
 @dataclass(frozen=True, slots=True)
 class Science:
     champion_id: int
     role: str
     title: str
-    items: list[int]        # 2 ou 3 itens completos, em ordem
+    # Os itens principais (3, ou 2 se ninguém chegou ao 3º), em ordem e sem
+    # botas: são eles que valem no bônus do squad.
+    items: list[int]
     boots: int | None
     skills: str             # habilidade de cada nível, ex.: "QEWQQRQEQ..."
     max_order: str          # ex.: "Q > E > W"
@@ -51,6 +63,7 @@ class Science:
     keystone: int | None = None   # runa principal mais usada na build
     runes: str | None = None      # página de runas mais usada (runes.page_key)
     runes_games: int = 0          # partidas da build com essa página
+    next_items: list[NextSlot] = field(default_factory=list)  # sugestão do 4º item em diante
 
 
 # Tier: posição relativa entre as Ciências publicadas, pela nota que junta
@@ -170,9 +183,7 @@ def pick_sciences(
 
         items = list(build.core)
         if build.thirds:
-            third, count = build.thirds.most_common(1)[0]
-            if count * 2 >= build.games or len(build.thirds) == 1:
-                items.append(third)
+            items.append(build.thirds.most_common(1)[0][0])
         skills = _typical_skills(build.skills)
         games, wins = (special_games, special_wins) if special_games else (build.games, build.wins)
         science = Science(
@@ -193,6 +204,7 @@ def pick_sciences(
             keystone=build.keystones.most_common(1)[0][0] if build.keystones else None,
             runes=page[0] if (page := _top(build.runes)) else None,
             runes_games=page[1] if page else 0,
+            next_items=_next_items(build, items) if len(items) == 3 else [],
         )
         candidates.append(((special_games, build.games, science.score), science))
 
@@ -216,6 +228,20 @@ def pick_sciences(
         if len(picked) == MAX_SCIENCES:
             break
     return assign_tiers(picked)
+
+
+def _next_items(build: BuildStats, core: list[int]) -> list[NextSlot]:
+    """A sugestão do 4º item em diante: em cada posição, os mais comprados que
+    ainda não estão na sequência."""
+    chosen = set(core)
+    slots: list[NextSlot] = []
+    for counter in build.later:
+        options = [(i, n) for i, n in counter.most_common() if i not in chosen][:MAX_OPTIONS]
+        if not options:
+            break
+        chosen.add(options[0][0])
+        slots.append(NextSlot(sum(counter.values()), options))
+    return slots
 
 
 def _top(counter: Counter[str]) -> tuple[str, int] | None:
