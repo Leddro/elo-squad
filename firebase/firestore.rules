@@ -30,6 +30,13 @@ service cloud.firestore {
         allow read: if isMember(squadId);
         allow write: if false;
       }
+
+      // Vida do squad (state: liga, duelos, apostas...; feed: acontecimentos
+      // com reações e comentários). Também escrita só pelo proxy.
+      match /life/{doc} {
+        allow read: if isMember(squadId);
+        allow write: if false;
+      }
     }
 
     // Ciências publicadas (aba Ciências): qualquer usuário logado lê.

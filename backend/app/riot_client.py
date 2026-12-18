@@ -46,6 +46,10 @@ class RiotClient:
     async def get_match(self, match_id: str) -> dict[str, Any]:
         return await self._get(f"{self._region_url}/lol/match/v5/matches/{quote(match_id, safe='')}")
 
+    async def get_active_game(self, puuid: str) -> dict[str, Any]:
+        """Partida em andamento (spectator-v5). 404 = não está jogando agora."""
+        return await self._get(f"{self._platform_url}/lol/spectator/v5/active-games/by-summoner/{puuid}")
+
     async def _get(self, url: str, params: dict[str, Any] | None = None) -> Any:
         """Centraliza a tradução de status HTTP da Riot → exceções nossas."""
         try:

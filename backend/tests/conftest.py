@@ -18,6 +18,7 @@ from app.cache import TTLCache
 from app.config import Settings
 from app.errors import UnauthenticatedError
 from app.main import app, build_services, get_services
+from fake_life_store import InMemoryLifeStore
 from fake_store import InMemoryStore
 
 # ---------- Respostas falsas no formato REAL da Riot ----------
@@ -75,6 +76,7 @@ ROUTES = {
     "/lol/champion-mastery/v4/": "masteries",
     "/lol/match/v5/matches/by-puuid/": "match_ids",
     "/lol/match/v5/matches/": "match",
+    "/lol/spectator/v5/": "live",
     "/api/versions.json": "versions",
     "/champion.json": "champions",
 }
@@ -97,6 +99,8 @@ class FakeRiot:
         self.overrides: dict[str, httpx.Response] = {}
         self.matches: dict[str, dict[str, Any]] = {mid: make_match(mid) for mid in MATCH_IDS}
         self.match_overrides: dict[str, httpx.Response] = {}
+        # Partida em andamento por PUUID (spectator-v5). Quem não estiver aqui: 404.
+        self.live: dict[str, dict[str, Any]] = {}
         # Elo por PUUID (league-v4). Quem não estiver aqui recebe o LEAGUE padrão.
         self.league: dict[str, list[dict[str, Any]] | httpx.Response] = {}
 
@@ -110,6 +114,9 @@ class FakeRiot:
             if puuid in self.league:
                 league = self.league[puuid]
                 return league if isinstance(league, httpx.Response) else httpx.Response(200, json=league)
+        if route == "live":
+            puuid = request.url.path.rsplit("/", 1)[-1]
+            return httpx.Response(200, json=self.live[puuid]) if puuid in self.live else httpx.Response(404)
         if route == "match_ids":
             start, count = int(request.url.params["start"]), int(request.url.params["count"])
             return httpx.Response(200, json=MATCH_IDS[start:start + count])
@@ -158,11 +165,16 @@ def store() -> InMemoryStore:
 
 
 @pytest.fixture
-def client(riot: FakeRiot, clock: FakeClock, store: InMemoryStore) -> Iterator[TestClient]:
+def life_store() -> InMemoryLifeStore:
+    return InMemoryLifeStore()
+
+
+@pytest.fixture
+def client(riot: FakeRiot, clock: FakeClock, store: InMemoryStore, life_store: InMemoryLifeStore) -> Iterator[TestClient]:
     # _env_file=None: o teste NÃO lê o backend/.env (roda igual no CI, sem chave).
     settings = Settings(riot_api_key="chave-de-teste", _env_file=None)  # type: ignore[call-arg]
     http = httpx.AsyncClient(transport=httpx.MockTransport(riot))
-    services = build_services(http, settings, store, cache=TTLCache(clock=clock))
+    services = build_services(http, settings, store, cache=TTLCache(clock=clock), life_store=life_store)
 
     # Mesma ideia do ProviderScope(overrides: [...]) do Riverpod:
     # trocamos as dependências reais (Riot, Firestore, Firebase Auth) por falsas.

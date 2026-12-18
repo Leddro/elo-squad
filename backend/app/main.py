@@ -26,6 +26,7 @@ from app.errors import (
     RateLimitedError,
     RiotIdRequiredError,
     SquadFullError,
+    SquadActionError,
     SquadLimitError,
     SquadNotFoundError,
     UnauthenticatedError,
@@ -52,6 +53,12 @@ from app.models import (
 from app.ranking_service import RankingService
 from app.riot_client import RiotClient
 from app.service import SummonerService
+from app.social.models import (
+    Bet, BetRequest, CallRequest, Comment, CommentRequest, Duel, DuelAnswerRequest, DuelRequest, DuelTitleRequest,
+    LiveResponse, ReactRequest, SquadTitle, Wrapped,
+)
+from app.social.service import LifeService
+from app.social.store import FirestoreLifeStore, LifeStore
 from app.squad_service import SquadService
 from app.store import FirestoreStore, Store
 
@@ -64,6 +71,7 @@ class Services:
     matches: MatchService
     squads: SquadService
     ranking: RankingService
+    life: LifeService
 
 
 def build_services(
@@ -72,6 +80,7 @@ def build_services(
     store: Store,
     cache: TTLCache | None = None,
     notifier: Notifier | None = None,
+    life_store: LifeStore | None = None,
 ) -> Services:
     """Monta o grafo de objetos. Os testes chamam isto com um http falso.
 
@@ -82,11 +91,14 @@ def build_services(
     riot = RiotClient(http, settings.riot_api_key.get_secret_value(), settings.riot_region, settings.riot_platform)
     ddragon = DataDragon(http, cache, settings.ddragon_language, settings.ttl_ddragon_version_s)
     summoner = SummonerService(riot, ddragon, cache, settings)
+    notifier = notifier or NoNotifier()
+    life = LifeService(store, life_store or _UnavailableStore(), notifier, riot, cache, ddragon)  # type: ignore[arg-type]
     return Services(
         summoner=summoner,
         matches=MatchService(riot, ddragon, cache, settings),
         squads=SquadService(store, summoner),
-        ranking=RankingService(store, riot, cache, settings, notifier or NoNotifier()),
+        ranking=RankingService(store, riot, cache, settings, notifier, life=life),
+        life=life,
     )
 
 
@@ -101,7 +113,7 @@ class _UnavailableStore:
         return unavailable
 
 
-def _firebase(settings: Settings) -> tuple[object, Store, Notifier]:
+def _firebase(settings: Settings) -> tuple[object, Store, Notifier, LifeStore | None]:
     if "K_SERVICE" not in os.environ:  # fora do Google Cloud (PC, Render)
         # Não procurar o servidor de metadados do Google Cloud: sem ele, a
         # busca pela credencial demora ~20 s antes de desistir.
@@ -119,8 +131,8 @@ def _firebase(settings: Settings) -> tuple[object, Store, Notifier]:
         store: Store = FirestoreStore(firestore_async.client(fb_app))
     except DefaultCredentialsError:
         logger.warning("Firestore sem credencial: rotas de squad desativadas.")
-        return fb_app, _UnavailableStore(), NoNotifier()  # type: ignore[return-value]
-    return fb_app, store, FcmNotifier(store, fb_app)
+        return fb_app, _UnavailableStore(), NoNotifier(), None  # type: ignore[return-value]
+    return fb_app, store, FcmNotifier(store, fb_app), FirestoreLifeStore(firestore_async.client(fb_app))
 
 
 @asynccontextmanager
@@ -129,8 +141,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # (keep-alive) com a Riot em vez de abrir uma nova a cada requisição.
     async with httpx.AsyncClient(timeout=10.0) as http:
         settings = get_settings()
-        fb_app, store, notifier = _firebase(settings)
-        app.state.services = build_services(http, settings, store, notifier=notifier)
+        fb_app, store, notifier, life_store = _firebase(settings)
+        app.state.services = build_services(http, settings, store, notifier=notifier, life_store=life_store)
         app.state.token_verifier = FirebaseTokenVerifier(fb_app)
         app.state.jobs_secret = settings.jobs_secret.get_secret_value() if settings.jobs_secret else None
         if isinstance(store, FirestoreStore):
@@ -268,6 +280,80 @@ async def remove_squad_member(
     return Response(status_code=204)
 
 
+# ---------- Vida do squad: feed, duelos, apostas, ao vivo, retrospectiva ----------
+# O app lê squads/{id}/life/state e squads/{id}/life/feed do Firestore; as
+# ações passam por aqui.
+
+_LIFE_ERRORS = {
+    **_SQUAD_ERRORS,
+    409: {"model": ErrorResponse, "description": "Ação recusada (NOT_ALLOWED, NOT_ENOUGH_COINS, BETS_CLOSED, TOO_SOON)"},
+}
+
+
+@app.post("/squads/{squad_id}/feed/{event_id}/reactions", status_code=204, responses=_LIFE_ERRORS)
+async def react_to_event(
+    squad_id: str, event_id: str, body: ReactRequest, user: CurrentUser, services: ServicesDep,
+) -> Response:
+    """Tocar de novo na mesma reação tira."""
+    await services.life.react(user, squad_id, event_id, body.reaction)
+    return Response(status_code=204)
+
+
+@app.post("/squads/{squad_id}/feed/{event_id}/comments", status_code=201, response_model=Comment,
+          responses=_LIFE_ERRORS)
+async def comment_on_event(
+    squad_id: str, event_id: str, body: CommentRequest, user: CurrentUser, services: ServicesDep,
+) -> Comment:
+    return await services.life.comment(user, squad_id, event_id, body.text)
+
+
+@app.post("/squads/{squad_id}/duels", status_code=201, response_model=Duel, responses=_LIFE_ERRORS)
+async def create_duel(squad_id: str, body: DuelRequest, user: CurrentUser, services: ServicesDep) -> Duel:
+    return await services.life.create_duel(user, squad_id, body)
+
+
+@app.post("/squads/{squad_id}/duels/{duel_id}/answer", response_model=Duel, responses=_LIFE_ERRORS)
+async def answer_duel(
+    squad_id: str, duel_id: str, body: DuelAnswerRequest, user: CurrentUser, services: ServicesDep,
+) -> Duel:
+    return await services.life.answer_duel(user, squad_id, duel_id, body.accept)
+
+
+@app.put("/squads/{squad_id}/duels/{duel_id}/title", response_model=SquadTitle, responses=_LIFE_ERRORS)
+async def set_duel_title(
+    squad_id: str, duel_id: str, body: DuelTitleRequest, user: CurrentUser, services: ServicesDep,
+) -> SquadTitle:
+    """Quem ganhou o duelo escolhe o título de quem perdeu (7 dias)."""
+    return await services.life.set_duel_title(user, squad_id, duel_id, body.text)
+
+
+@app.get("/squads/{squad_id}/live", response_model=LiveResponse, responses=_LIFE_ERRORS)
+async def squad_live(squad_id: str, user: CurrentUser, services: ServicesDep) -> LiveResponse:
+    """Quem do squad está numa partida agora (1 chamada à Riot por membro, cache de 1 min)."""
+    return await services.life.live(user, squad_id)
+
+
+@app.post("/squads/{squad_id}/bets", status_code=201, response_model=Bet, responses=_LIFE_ERRORS)
+async def place_bet(squad_id: str, body: BetRequest, user: CurrentUser, services: ServicesDep) -> Bet:
+    return await services.life.place_bet(user, squad_id, body)
+
+
+@app.post("/squads/{squad_id}/call", status_code=204, responses=_LIFE_ERRORS)
+async def call_squad(squad_id: str, body: CallRequest, user: CurrentUser, services: ServicesDep) -> Response:
+    await services.life.call(user, squad_id, body.mode)
+    return Response(status_code=204)
+
+
+@app.get("/squads/{squad_id}/wrapped", response_model=Wrapped, responses=_LIFE_ERRORS)
+async def squad_wrapped(
+    squad_id: str,
+    user: CurrentUser,
+    services: ServicesDep,
+    period: Annotated[str, Query(description='"2026-12" (mês) ou "2026" (ano)')],
+) -> Wrapped:
+    return await services.life.wrapped(user, squad_id, period)
+
+
 # ---------- Tarefas agendadas (Cloud Scheduler) ----------
 
 def get_jobs_secret(request: Request) -> str | None:
@@ -354,6 +440,21 @@ async def _on_squad_not_found(_: Request, exc: SquadNotFoundError) -> JSONRespon
 @app.exception_handler(SquadFullError)
 async def _on_squad_full(_: Request, exc: SquadFullError) -> JSONResponse:
     return _error(409, "SQUAD_FULL", "Este squad já está cheio.")
+
+
+_ACTION_MESSAGES = {
+    "ITEM_NOT_FOUND": (404, "Não encontrado (pode ter saído do feed)."),
+    "NOT_ALLOWED": (409, "Essa ação não é permitida agora."),
+    "NOT_ENOUGH_COINS": (409, "Moedas insuficientes."),
+    "BETS_CLOSED": (409, "As apostas desta partida estão fechadas."),
+    "TOO_SOON": (409, "Espere um pouco antes de fazer isso de novo."),
+}
+
+
+@app.exception_handler(SquadActionError)
+async def _on_squad_action(_: Request, exc: SquadActionError) -> JSONResponse:
+    status, message = _ACTION_MESSAGES.get(exc.code, (409, "Ação recusada."))
+    return _error(status, exc.code, message)  # type: ignore[arg-type]
 
 
 @app.exception_handler(SquadLimitError)
