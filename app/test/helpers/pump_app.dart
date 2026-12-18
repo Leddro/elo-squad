@@ -4,6 +4,7 @@ import 'package:elo_squad/features/auth/data/auth_providers.dart';
 import 'package:elo_squad/features/matches/data/match_data_providers.dart';
 import 'package:elo_squad/features/notifications/push_service.dart';
 import 'package:elo_squad/features/sciences/presentation/providers/science_providers.dart';
+import 'package:elo_squad/features/squad_life/data/squad_life_data_providers.dart';
 import 'package:elo_squad/features/squads/data/squad_data_providers.dart';
 import 'package:elo_squad/features/summoner/data/summoner_data_providers.dart';
 import 'package:elo_squad/features/summoner/domain/repositories/summoner_repository.dart';
@@ -17,6 +18,7 @@ import 'fake_auth_repository.dart';
 import 'fake_match_repository.dart';
 import 'fake_push_service.dart';
 import 'fake_science_repository.dart';
+import 'fake_squad_life_repository.dart';
 import 'fake_squad_repository.dart';
 import 'fake_summoner_repository.dart';
 
@@ -26,6 +28,7 @@ Future<void> pumpApp(
   WidgetTester tester, {
   FakeAuthRepository? auth,
   FakeSquadRepository? squads,
+  FakeSquadLifeRepository? life,
   FakePushService? push,
   FakeScienceRepository? sciences,
   SummonerRepository? summoner,
@@ -59,6 +62,9 @@ Future<void> pumpApp(
         ),
         squadRepositoryProvider.overrideWithValue(
           squads ?? FakeSquadRepository(),
+        ),
+        squadLifeRepositoryProvider.overrideWithValue(
+          life ?? FakeSquadLifeRepository(),
         ),
         ...overrides,
       ],

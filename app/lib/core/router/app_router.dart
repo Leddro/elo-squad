@@ -7,6 +7,7 @@ import '../../features/auth/domain/entities/app_user.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/sciences/presentation/pages/science_detail_page.dart';
 import '../../features/sciences/presentation/pages/sciences_page.dart';
+import '../../features/squad_life/presentation/pages/wrapped_page.dart';
 import '../../features/squads/presentation/pages/link_riot_id_page.dart';
 import '../../features/squads/presentation/pages/squad_detail_page.dart';
 import '../../features/squads/presentation/pages/squads_page.dart';
@@ -24,6 +25,7 @@ abstract final class Routes {
   static const science = 'science';
   static const squads = 'squads';
   static const squad = 'squad';
+  static const wrapped = 'wrapped';
   static const linkRiotId = 'linkRiotId';
 }
 
@@ -130,6 +132,18 @@ final routerProvider = Provider<GoRouter>((ref) {
                     builder: (_, state) => SquadDetailPage(
                       squadId: state.pathParameters['squadId']!,
                     ),
+                    routes: [
+                      // Retrospectiva: tela cheia, por cima da barra inferior.
+                      GoRoute(
+                        path: 'wrapped/:period',
+                        name: Routes.wrapped,
+                        parentNavigatorKey: _rootKey,
+                        builder: (_, state) => WrappedPage(
+                          squadId: state.pathParameters['squadId']!,
+                          period: state.pathParameters['period']!,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
