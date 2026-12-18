@@ -74,6 +74,21 @@ enum SquadProblem {
 
   /// O usuário já está no máximo de squads.
   limit,
+
+  /// O evento do feed ou o duelo não existe mais.
+  itemNotFound,
+
+  /// Ação que as regras não permitem agora (ex.: apostar em si mesmo).
+  notAllowed,
+
+  /// Aposta maior que as moedas da carteira.
+  notEnoughCoins,
+
+  /// A partida já passou dos 10 minutos (ou acabou).
+  betsClosed,
+
+  /// Repetiu rápido demais (ex.: chamar o squad de novo).
+  tooSoon,
 }
 
 /// Uma regra dos squads impediu a ação. Tentar de novo não adianta.

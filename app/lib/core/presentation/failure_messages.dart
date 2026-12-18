@@ -21,6 +21,11 @@ String shortFailureMessage(Object error) {
       SquadProblem.full => 'Este squad já está cheio.',
       SquadProblem.limit => 'Você já está no número máximo de squads.',
       SquadProblem.notOwner => 'Só o líder do squad pode fazer isso.',
+      SquadProblem.itemNotFound => 'Isso não existe mais.',
+      SquadProblem.notAllowed => 'Essa ação não é permitida agora.',
+      SquadProblem.notEnoughCoins => 'Moedas insuficientes.',
+      SquadProblem.betsClosed => 'As apostas desta partida já fecharam.',
+      SquadProblem.tooSoon => 'Calma! Espere uns minutos para repetir.',
     },
     AuthFailure(:final problem) => switch (problem) {
       AuthProblem.invalidCredentials => 'E-mail ou senha incorretos.',
