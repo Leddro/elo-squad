@@ -54,6 +54,11 @@ Failure _fromResponse(Response<dynamic>? response) {
     'SQUAD_FULL' => const SquadFailure(SquadProblem.full),
     'SQUAD_LIMIT' => const SquadFailure(SquadProblem.limit),
     'NOT_SQUAD_OWNER' => const SquadFailure(SquadProblem.notOwner),
+    'ITEM_NOT_FOUND' => const SquadFailure(SquadProblem.itemNotFound),
+    'NOT_ALLOWED' => const SquadFailure(SquadProblem.notAllowed),
+    'NOT_ENOUGH_COINS' => const SquadFailure(SquadProblem.notEnoughCoins),
+    'BETS_CLOSED' => const SquadFailure(SquadProblem.betsClosed),
+    'TOO_SOON' => const SquadFailure(SquadProblem.tooSoon),
     _ => UnexpectedFailure('HTTP ${response?.statusCode}: $body'),
   };
 }
