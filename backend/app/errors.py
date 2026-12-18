@@ -49,3 +49,15 @@ class SquadFullError(AppError):
 
 class SquadLimitError(AppError):
     """O usuário já está no máximo de squads."""
+
+
+class SquadActionError(AppError):
+    """Ação da vida do squad recusada (duelo, aposta, reação...).
+
+    `code` vai no corpo da resposta: ITEM_NOT_FOUND, NOT_ALLOWED,
+    NOT_ENOUGH_COINS, BETS_CLOSED ou TOO_SOON.
+    """
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code

@@ -25,6 +25,8 @@ ErrorCode = Literal[
     "SUMMONER_NOT_FOUND", "RATE_LIMITED", "UPSTREAM_UNAVAILABLE",
     # Fase 3: login e squads.
     "UNAUTHENTICATED", "RIOT_ID_REQUIRED", "SQUAD_NOT_FOUND", "SQUAD_FULL", "SQUAD_LIMIT", "NOT_SQUAD_OWNER",
+    # Vida do squad: feed, duelos, apostas.
+    "ITEM_NOT_FOUND", "NOT_ALLOWED", "NOT_ENOUGH_COINS", "BETS_CLOSED", "TOO_SOON",
 ]
 
 
@@ -271,6 +273,10 @@ class WeeklyRanking(CamelModel):
     updated_at: datetime
     final: bool  # True quando o período acabou
     entries: list[RankingEntry]
+    # Vida do squad no período (app/social): medalhas, mural e desafio.
+    achievements: list["Achievement"] = Field(default_factory=list)
+    highlights: list["Highlight"] = Field(default_factory=list)
+    challenge: "Challenge | None" = None
 
     @model_validator(mode="before")
     @classmethod
@@ -303,5 +309,8 @@ class Trophy(CamelModel):
     points: int
 
 
+from app.social.models import Achievement, Challenge, Highlight  # noqa: E402  (o pacote importa CamelModel daqui)
+
 Squad.model_rebuild()
 UserRecord.model_rebuild()
+WeeklyRanking.model_rebuild()

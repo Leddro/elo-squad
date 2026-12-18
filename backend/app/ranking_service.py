@@ -26,6 +26,8 @@ from app.notifier import Notifier
 from app.periods import custom_period, default_period, next_period, period_id, preset_period
 from app.ranking import absolute_lp, rank_step
 from app.riot_client import RiotClient
+from app.social.games import Game, science_wins_from_log
+from app.social.service import LifeService, period_extras
 from app.store import Store
 
 logger = logging.getLogger(__name__)
@@ -103,6 +105,7 @@ class RankingService:
         settings: Settings,
         notifier: Notifier,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        life: LifeService | None = None,
     ) -> None:
         self._store = store
         self._riot = riot
@@ -110,6 +113,7 @@ class RankingService:
         self._s = settings
         self._notifier = notifier
         self._clock = clock
+        self._life = life
 
     async def refresh(self, only: str | None = None) -> int:
         """Atualiza o ranking de todos os squads (ou só de `only`). Devolve quantos.
@@ -122,7 +126,11 @@ class RankingService:
         squads = [(sid, sq) for sid, sq in await self._store.list_squads() if only in (None, sid)]
         puuids = self._puuids(squads)
         fetched = await self._fetch(puuids)
-        wins = await self._store.get_science_wins(puuids)
+        # Um documento por jogador (o registro do bônus): vitórias com Ciência
+        # para os pontos e as partidas para a vida do squad.
+        logs = await self._store.get_match_logs(puuids)
+        wins = {p: w for p, log in logs.items() if (w := science_wins_from_log(log))}
+        games = await self._life.games(logs) if self._life else {}
 
         for squad_id, squad in squads:
             period = squad.period
@@ -130,7 +138,7 @@ class RankingService:
                 period = default_period(now)
                 await self._store.save_period(squad_id, period)
             while now >= period.ends_at:
-                await self._close(squad_id, squad, period, fetched, wins, now)
+                await self._close(squad_id, squad, period, fetched, wins, games, now)
                 if not period.repeat:
                     break
                 period = next_period(period)
@@ -144,10 +152,35 @@ class RankingService:
             ranking = WeeklyRanking(
                 period_id=pid, starts_at=period.starts_at, ends_at=period.ends_at, updated_at=now, final=False,
                 entries=build_entries(squad, starts, self._with_fallback(fetched, previous, squad), wins, period),
+                **self._extras(squad_id, pid, squad, period, starts, games, final=False),
             )
             await self._store.save_ranking(squad_id, ranking)
             await self._notify_promotions(squad_id, squad, previous, ranking)
+            if self._life is not None:
+                try:
+                    await self._life.after_refresh(squad_id, squad, ranking, previous, self._by_uid(squad, games), now)
+                except Exception:  # a vida do squad nunca derruba o ranking
+                    logger.exception("Vida do squad %s falhou", squad_id)
         return len(squads)
+
+    @staticmethod
+    def _by_uid(squad: Squad, games: dict[str, list[Game]]) -> dict[str, list[Game]]:
+        return {uid: games.get(m.puuid, []) for uid, m in squad.members.items() if uid in squad.member_uids}
+
+    def _extras(
+        self, squad_id: str, pid: str, squad: Squad, period: SquadPeriod, starts: dict[str, RankSnapshot],
+        games: dict[str, list[Game]], final: bool,
+    ) -> dict[str, object]:
+        """Medalhas, mural e desafio: partidas do período, depois do retrato de
+        quem entrou no meio (a mesma regra das vitórias com Ciência)."""
+        if self._life is None:
+            return {}
+        in_period: dict[str, list[Game]] = {}
+        for uid, member_games in self._by_uid(squad, games).items():
+            snapshot = starts.get(squad.members[uid].puuid)
+            since = max(period.starts_at, snapshot.taken_at) if snapshot else period.ends_at
+            in_period[uid] = [g for g in member_games if since <= g.played_at < period.ends_at]
+        return period_extras(squad_id, pid, in_period, final)
 
     async def close_week(self) -> int:
         """Compatibilidade com a tarefa antiga: o fechamento agora é no refresh."""
@@ -179,7 +212,7 @@ class RankingService:
 
     async def _close(
         self, squad_id: str, squad: Squad, period: SquadPeriod, fetched: _Fetched,
-        wins: dict[str, list[ScienceWin]], now: datetime,
+        wins: dict[str, list[ScienceWin]], games: dict[str, list[Game]], now: datetime,
     ) -> None:
         pid = period_id(period)
         previous = await self._store.get_ranking(squad_id, pid)
@@ -190,6 +223,7 @@ class RankingService:
         ranking = WeeklyRanking(
             period_id=pid, starts_at=period.starts_at, ends_at=period.ends_at, updated_at=now, final=True,
             entries=build_entries(squad, starts, self._with_fallback(fetched, previous, squad), wins, period),
+            **self._extras(squad_id, pid, squad, period, starts, games, final=True),
         )
         await self._store.save_ranking(squad_id, ranking)
         top = podium_of(ranking)
@@ -202,6 +236,11 @@ class RankingService:
                                place=i + 1, points=e.points or 0) for i, e in enumerate(top)},
             )
         await self._notify_winner(squad_id, squad, ranking)
+        if self._life is not None:
+            try:
+                await self._life.after_close(squad_id, squad, ranking, now)
+            except Exception:
+                logger.exception("Fechamento da vida do squad %s falhou", squad_id)
 
     # ---------- Riot ----------
 
