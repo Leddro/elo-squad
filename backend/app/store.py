@@ -77,6 +77,11 @@ class Store(Protocol):
 
     async def get_science_wins(self, puuids: list[str]) -> dict[str, list[ScienceWin]]: ...
 
+    async def get_match_logs(self, puuids: list[str]) -> dict[str, dict[str, dict[str, Any]]]:
+        """PUUID → registro de partidas (matchId → resumo), gravado pelo bônus.
+        Um documento por jogador: o ranking e a vida do squad leem daqui."""
+        ...
+
     # ----- Notificações -----
 
     async def get_fcm_tokens(self, uids: list[str]) -> dict[str, list[str]]: ...
@@ -245,14 +250,18 @@ class FirestoreStore:
         await batch.commit()
 
     async def get_science_wins(self, puuids: list[str]) -> dict[str, list[ScienceWin]]:
+        from app.social.games import science_wins_from_log
+
+        logs = await self.get_match_logs(puuids)
+        return {p: wins for p, log in logs.items() if (wins := science_wins_from_log(log))}
+
+    async def get_match_logs(self, puuids: list[str]) -> dict[str, dict[str, dict[str, Any]]]:
         refs = [self._db.collection(SCIENCE_BONUS).document(p) for p in puuids]
-        found: dict[str, list[ScienceWin]] = {}
-        async for snap in self._db.get_all(refs):
-            matches = (snap.to_dict() or {}).get("matches", {}) if snap.exists else {}
-            wins = [ScienceWin.model_validate(m) for m in matches.values() if m.get("bonus")]
-            if wins:
-                found[snap.id] = wins
-        return found
+        logs: dict[str, dict[str, dict[str, Any]]] = {}
+        async for snap in self._db.get_all(refs):  # uma ida ao banco para todos
+            if snap.exists and (matches := (snap.to_dict() or {}).get("matches")):
+                logs[snap.id] = matches
+        return logs
 
     # ----- Notificações -----
 

@@ -37,6 +37,9 @@ abstract class SquadRankingDto with _$SquadRankingDto {
     @TimestampConverter() required DateTime updatedAt,
     required bool finalResult,
     required List<RankingEntryDto> entries,
+    @Default([]) List<AchievementDto> achievements,
+    @Default([]) List<HighlightDto> highlights,
+    ChallengeDto? challenge,
   }) = _SquadRankingDto;
 
   /// O campo no JSON chama `final` (palavra reservada no Dart): renomeado aqui.
@@ -50,6 +53,128 @@ abstract class SquadRankingDto with _$SquadRankingDto {
     updatedAt: updatedAt,
     isFinal: finalResult,
     entries: [for (final e in entries) e.toEntity()],
+    achievements: [for (final a in achievements) a.toEntity()],
+    highlights: [for (final h in highlights) h.toEntity()],
+    challenge: challenge?.toEntity(),
+  );
+}
+
+@freezed
+abstract class GameRefDto with _$GameRefDto {
+  const GameRefDto._();
+
+  const factory GameRefDto({
+    required String matchId,
+    @TimestampConverter() required DateTime playedAt,
+    required int queue,
+    required String championName,
+    required String role,
+    required bool win,
+    required int kills,
+    required int deaths,
+    required int assists,
+    required int cs,
+    required int durationS,
+  }) = _GameRefDto;
+
+  factory GameRefDto.fromJson(Json json) => _$GameRefDtoFromJson(json);
+
+  GameRef toEntity() => GameRef(
+    matchId: matchId,
+    playedAt: playedAt,
+    queue: queue,
+    championName: championName,
+    role: role,
+    win: win,
+    kills: kills,
+    deaths: deaths,
+    assists: assists,
+    cs: cs,
+    durationSeconds: durationS,
+  );
+}
+
+@freezed
+abstract class AchievementDto with _$AchievementDto {
+  const AchievementDto._();
+
+  const factory AchievementDto({
+    required String uid,
+    required String key,
+    required String title,
+    required String detail,
+  }) = _AchievementDto;
+
+  factory AchievementDto.fromJson(Json json) => _$AchievementDtoFromJson(json);
+
+  Achievement toEntity() =>
+      Achievement(uid: uid, key: key, title: title, detail: detail);
+}
+
+@freezed
+abstract class HighlightDto with _$HighlightDto {
+  const HighlightDto._();
+
+  const factory HighlightDto({
+    required String uid,
+    required int games,
+    GameRefDto? best,
+    GameRefDto? worst,
+  }) = _HighlightDto;
+
+  factory HighlightDto.fromJson(Json json) => _$HighlightDtoFromJson(json);
+
+  Highlight toEntity() => Highlight(
+    uid: uid,
+    games: games,
+    best: best?.toEntity(),
+    worst: worst?.toEntity(),
+  );
+}
+
+@freezed
+abstract class ChallengeStandingDto with _$ChallengeStandingDto {
+  const ChallengeStandingDto._();
+
+  const factory ChallengeStandingDto({
+    required String uid,
+    required double value,
+    required int games,
+  }) = _ChallengeStandingDto;
+
+  factory ChallengeStandingDto.fromJson(Json json) =>
+      _$ChallengeStandingDtoFromJson(json);
+
+  ChallengeStanding toEntity() =>
+      ChallengeStanding(uid: uid, value: value, games: games);
+}
+
+@freezed
+abstract class ChallengeDto with _$ChallengeDto {
+  const ChallengeDto._();
+
+  const factory ChallengeDto({
+    required String key,
+    required String title,
+    required String description,
+    required String unit,
+    required String crown,
+    required int minGames,
+    required List<ChallengeStandingDto> standings,
+    String? winnerUid,
+  }) = _ChallengeDto;
+
+  factory ChallengeDto.fromJson(Json json) => _$ChallengeDtoFromJson(json);
+
+  Challenge toEntity() => Challenge(
+    key: key,
+    title: title,
+    description: description,
+    unit: unit,
+    crown: crown,
+    minGames: minGames,
+    standings: [for (final s in standings) s.toEntity()],
+    winnerUid: winnerUid,
   );
 }
 
