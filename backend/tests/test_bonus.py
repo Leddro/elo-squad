@@ -50,7 +50,7 @@ class FakeRiot:
         self.matches = matches
         self.timelines = 0
 
-    async def ranked_match_ids(self, region: str, puuid: str, start_time: int, count: int) -> list[str]:
+    async def ranked_match_ids(self, region: str, puuid: str, start_time: int, count: int, queue: Any = 420) -> list[str]:
         return list(self.matches)
 
     async def match(self, region: str, match_id: str) -> dict[str, Any]:
@@ -114,3 +114,18 @@ def test_rodada_sem_vitoria_nova_nao_le_o_historico() -> None:
 
     assert wins == 0 and store.saved["BR1_loss"]["bonus"] == 0
     assert store.history_reads == 0
+
+
+def test_rodada_guarda_o_resumo_e_a_flex_nao_baixa_a_linha_do_tempo() -> None:
+    start = int(PLAYED.timestamp() * 1000)
+    timeline = make_timeline("eu", AP_PURCHASES, SKILLS)
+    flex = make_match("BR1_flex", [player("eu", MALPHITE, "TOP", True, [])], start_ms=start)
+    flex["info"]["queueId"] = 440
+    riot = FakeRiot({"BR1_flex": (flex, timeline)})
+    store = FakeStore()
+
+    asyncio.run(run(riot, store, CATALOG, "americas", PLAYED + timedelta(hours=1)))  # type: ignore[arg-type]
+
+    saved = store.saved["BR1_flex"]
+    assert (saved["queue"], saved["win"], saved["role"], saved["bonus"]) == (440, True, "TOP", 0)
+    assert riot.timelines == 0

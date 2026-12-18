@@ -39,7 +39,7 @@ async def main(apply: bool) -> None:
     from app.main import _firebase
 
     settings = get_settings()
-    fb_app, _, _ = _firebase(settings)
+    fb_app, *_ = _firebase(settings)
     db = firestore_async.client(fb_app)
     key = settings.riot_api_key.get_secret_value()
     mapping: dict[str, str] = {}  # PUUID antigo → novo

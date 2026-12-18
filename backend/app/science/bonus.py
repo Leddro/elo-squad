@@ -1,7 +1,10 @@
 """Bônus dos squads: vitórias na Solo/Duo jogando uma Ciência.
 
-Para cada membro de squad com período em andamento, lê as partidas novas e
-confere se a vitória foi com uma Ciência publicada até 24 h antes da partida:
+Para cada membro de squad com período em andamento, lê as partidas ranqueadas
+novas (Solo/Duo e Flex) e guarda um resumo de cada uma (campeão, KDA, farm...),
+que alimenta o feed, as conquistas e os desafios do squad (app/social). Na
+Solo/Duo, confere também se a vitória foi com uma Ciência publicada até 24 h
+antes da partida:
 mesmo campeão, mesma rota e os 3 primeiros itens na mesma ordem. Quanto pior o
 tier da Ciência, maior o bônus. O resultado fica em scienceBonus/{puuid}, que o
 ranking (proxy) soma aos pontos.
@@ -21,7 +24,7 @@ from typing import Any, Protocol
 import httpx
 
 from app.science.collect import StaticData
-from app.science.extract import BuildSample, extract_build
+from app.science.extract import RANKED_SOLO, BuildSample, extract_build
 from app.science.items import ItemCatalog
 from app.errors import UpstreamError
 from app.science.riot import ScienceRiot
@@ -77,6 +80,35 @@ def matching_science(sample: BuildSample, played_at: datetime, history: list[Pub
     return None
 
 
+REMAKE_S = 5 * 60  # partida encerrada antes disso não conta como vitória nem derrota
+
+
+def game_summary(info: dict[str, Any], player: dict[str, Any]) -> dict[str, Any]:
+    """O resumo da partida que o squad usa (app/social/games.py lê de volta).
+
+    ~200 bytes por partida: o documento do jogador guarda 100 dias.
+    """
+    duration = int(info.get("gameDuration", 0))
+    team_kills = sum(p.get("kills", 0) for p in info["participants"] if p.get("teamId") == player.get("teamId"))
+    return {
+        "queue": info.get("queueId", 0),
+        "win": bool(player.get("win")),
+        "remake": duration < REMAKE_S or bool(player.get("gameEndedInEarlySurrender")),
+        "championId": player.get("championId", 0),
+        "championName": player.get("championName", ""),
+        "role": player.get("teamPosition") or "",
+        "kills": player.get("kills", 0),
+        "deaths": player.get("deaths", 0),
+        "assists": player.get("assists", 0),
+        "cs": player.get("totalMinionsKilled", 0) + player.get("neutralMinionsKilled", 0),
+        "durationS": duration,
+        "vision": player.get("visionScore", 0),
+        "damage": player.get("totalDamageDealtToChampions", 0),
+        "pentas": player.get("pentaKills", 0),
+        "teamKills": team_kills,
+    }
+
+
 class BonusStore(Protocol):
     async def active_targets(self, now: datetime) -> dict[str, datetime]:
         """PUUID → começo do período mais antigo em andamento entre os squads dele."""
@@ -95,7 +127,7 @@ async def check_player(
 ) -> dict[str, dict[str, Any]]:
     """Partidas novas do jogador → registro de cada uma (bônus 0 se não valeu).
     O histórico só é pedido quando há uma vitória para conferir."""
-    ids = await riot.ranked_match_ids(region, puuid, int(since.timestamp()), MATCHES_PER_RUN)
+    ids = await riot.ranked_match_ids(region, puuid, int(since.timestamp()), MATCHES_PER_RUN, queue=None)
     found: dict[str, dict[str, Any]] = {}
     for match_id in ids:
         if match_id in known:
@@ -105,7 +137,9 @@ async def check_player(
         played_at = datetime.fromtimestamp(info["gameStartTimestamp"] / 1000, UTC)
         record: dict[str, Any] = {"matchId": match_id, "playedAt": played_at, "bonus": 0}
         player = next((p for p in info["participants"] if p["puuid"] == puuid), None)
-        if player is not None and player.get("win"):
+        if player is not None:
+            record |= game_summary(info, player)
+        if player is not None and player.get("win") and info.get("queueId") == RANKED_SOLO:
             # A linha do tempo (ordem dos itens) só para as vitórias.
             sample = extract_build(match, await riot.timeline(region, match_id), puuid, catalog)
             sci = matching_science(sample, played_at, await history()) if sample else None
@@ -205,7 +239,7 @@ async def _main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = get_settings()
-    fb_app, _, _ = _firebase(settings)
+    fb_app, *_ = _firebase(settings)
     async with httpx.AsyncClient(timeout=20) as http:
         await run_with(http, settings, firestore_async.client(fb_app))
     return 0

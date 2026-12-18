@@ -103,11 +103,14 @@ class ScienceRiot:
             platform, f"/lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top", {"count": count},
         )
 
-    async def ranked_match_ids(self, region: str, puuid: str, start_time: int, count: int) -> list[str]:
-        return await self._get(
-            region, f"/lol/match/v5/matches/by-puuid/{puuid}/ids",
-            {"queue": 420, "type": "ranked", "startTime": start_time, "count": count},
-        )
+    async def ranked_match_ids(
+        self, region: str, puuid: str, start_time: int, count: int, queue: int | None = 420,
+    ) -> list[str]:
+        """Partidas ranqueadas desde `start_time`. `queue=None`: Solo/Duo e Flex."""
+        params: dict[str, Any] = {"type": "ranked", "startTime": start_time, "count": count}
+        if queue is not None:
+            params["queue"] = queue
+        return await self._get(region, f"/lol/match/v5/matches/by-puuid/{puuid}/ids", params)
 
     async def match(self, region: str, match_id: str) -> dict[str, Any]:
         return await self._get(region, f"/lol/match/v5/matches/{quote(match_id, safe='')}")
