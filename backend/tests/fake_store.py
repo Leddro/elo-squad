@@ -1,5 +1,7 @@
 """Store em MEMÓRIA, com o mesmo contrato do FirestoreStore (app/store.py)."""
 
+from typing import Any
+
 from app.models import (
     Podium, RankSnapshot, RiotId, ScienceWin, Squad, SquadMember, SquadPeriod, Trophy, UserRecord, WeeklyRanking,
 )
@@ -13,6 +15,7 @@ class InMemoryStore:
         self.snapshots: dict[str, dict[str, RankSnapshot]] = {}  # weekId → puuid → retrato
         self.rankings: dict[tuple[str, str], WeeklyRanking] = {}  # (squadId, weekId)
         self.science_wins: dict[str, list[ScienceWin]] = {}
+        self.match_logs: dict[str, dict[str, dict[str, Any]]] = {}  # puuid → matchId → resumo
         self._next_id = 0
 
     def _user(self, uid: str) -> UserRecord:
@@ -118,6 +121,16 @@ class InMemoryStore:
 
     async def get_science_wins(self, puuids: list[str]) -> dict[str, list[ScienceWin]]:
         return {p: list(self.science_wins[p]) for p in puuids if self.science_wins.get(p)}
+
+    async def get_match_logs(self, puuids: list[str]) -> dict[str, dict[str, dict[str, Any]]]:
+        """As vitórias com Ciência (science_wins) entram como registros com bônus."""
+        logs: dict[str, dict[str, dict[str, Any]]] = {}
+        for p in puuids:
+            log = {w.match_id: w.model_dump(by_alias=True) for w in self.science_wins.get(p, [])}
+            log |= self.match_logs.get(p, {})
+            if log:
+                logs[p] = log
+        return logs
 
     async def get_fcm_tokens(self, uids: list[str]) -> dict[str, list[str]]:
         return {uid: list(self.users[uid].fcm_tokens) for uid in uids if uid in self.users and self.users[uid].fcm_tokens}

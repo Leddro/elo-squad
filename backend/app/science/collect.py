@@ -376,7 +376,7 @@ async def _main(minutes: float, only: list[str] | None, publish_only: bool = Fal
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # um log por pedido é demais
     settings = get_settings()
-    fb_app, _, _ = _firebase(settings)
+    fb_app, *_ = _firebase(settings)
     from firebase_admin import firestore_async
 
     store = FirestoreScienceStore(firestore_async.client(fb_app))
