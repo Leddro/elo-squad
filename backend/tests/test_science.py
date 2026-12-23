@@ -3,6 +3,7 @@
 import asyncio
 import zlib
 from collections import Counter
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -10,12 +11,14 @@ import httpx
 
 from app.science.aggregate import Aggregator, BuildStats, ChampionStats
 from app.science.collect import Progress, Report, StaticData, _harvest, harvest_order, is_monochamp, run
-from app.science.extract import champion_games, extract_build, match_bans
+from app.science.extract import champion_games, extract_build, match_bans, starters_key
 from app.science.items import ItemCatalog
 from app.science.packing import merge_builds, pack, unpack
 from app.science.patch_diff import PatchChanges, diff_champions, diff_items
 from app.science.riot import RateLimiter, ScienceRiot
-from app.science.scoring import Science, assign_tiers, max_order, pick_sciences, wilson_lower_bound
+from app.science.scoring import (
+    MAX_SCIENCES, Loadout, Science, assign_tiers, is_strong, max_order, pick_sciences, wilson_lower_bound,
+)
 from app.science.store import Monochamp
 from fake_science_store import InMemoryScienceStore
 
@@ -52,6 +55,10 @@ PERKS = {
     ],
 }
 PAGE = "8200-8229-8226-8210-8237_8300-8345-8347_5008-5008-5001"
+SPELLS_JSON = {
+    "SummonerFlash": {"key": "4", "name": "Flash", "image": {"full": "SummonerFlash.png"}},
+    "SummonerTeleport": {"key": "12", "name": "Teleporte", "image": {"full": "SummonerTeleport.png"}},
+}
 RUNES_JSON = [
     {"id": 8200, "name": "Feitiçaria", "icon": "perk-images/Styles/7202_Sorcery.png", "slots": [
         {"runes": [{"id": 8229, "name": "Cometa Arcano", "icon": "perk-images/Styles/Sorcery/ArcaneComet/ArcaneComet.png"}]},
@@ -70,7 +77,7 @@ def player(puuid: str, champion: int, role: str, win: bool, final: list[int], pi
     finals = (final + [0] * 7)[:7]
     return {"puuid": puuid, "participantId": pid, "championId": champion, "teamPosition": role, "win": win,
             "gameEndedInEarlySurrender": False,
-            "perks": PERKS,
+            "perks": PERKS, "summoner1Id": 12, "summoner2Id": 4,
             **{f"item{i}": finals[i] for i in range(7)}}
 
 
@@ -342,6 +349,9 @@ class FakeStatic(StaticData):
     async def runes(self, version: str) -> list[dict[str, Any]]:
         return RUNES_JSON
 
+    async def spells(self, version: str) -> dict[str, Any]:
+        return SPELLS_JSON
+
     async def champions_full(self, version: str) -> dict[str, Any]:
         hp = 620 if version == "16.23.1" else 600
         return {"Malphite": {"key": "54", "id": "Malphite", "name": "Malphite", "stats": {"hp": hp}, "spells": []}}
@@ -430,6 +440,13 @@ def test_coleta_encontra_o_monochamp_grava_e_publica() -> None:
     assert build["championIconUrl"].endswith("/img/champion/Malphite.png")
     assert build["id"] == f"{MALPHITE}_MIDDLE_3089_3157"
     assert build["keystone"]["name"] == "Cometa Arcano"
+    # As 4 sementes antigas não têm feitiços nem itens iniciais.
+    assert build["spells"]["games"] == 5 and build["spells"]["unusual"] is False
+    [spells] = build["spells"]["options"]
+    assert [s["name"] for s in spells["items"]] == ["Flash", "Teleporte"] and spells["wins"] == 5
+    assert spells["items"][0]["iconUrl"].endswith("/cdn/16.23.1/img/spell/SummonerFlash.png")
+    [starters] = build["starters"]["options"]  # as compras do teste cabem todas na janela da base
+    assert {"name": "Poção de Vida", "count": 1}.items() <= starters["items"][-1].items()
     runes = build["runes"]
     assert runes["games"] == 5  # as 4 sementes antigas não tinham a página
     assert runes["primaryStyle"]["name"] == "Feitiçaria"
@@ -532,6 +549,128 @@ def test_agregador_conta_do_quarto_ao_sexto_item() -> None:
     assert 3020 not in sample.items  # botas nunca entram na sequência
 
 
+# ---------- Feitiços e itens iniciais ----------
+
+def test_build_guarda_feiticos_e_itens_iniciais() -> None:
+    match = make_match("BR1_1", [player("eu", MALPHITE, "MIDDLE", True, [])])
+    sample = extract_build(match, make_timeline("eu", AP_PURCHASES, SKILLS), "eu", CATALOG)
+    assert sample is not None
+    assert sample.spells == "4-12"  # Teleporte + Flash = Flash + Teleporte
+
+    agg = Aggregator()
+    agg.add_sample(sample)
+    agg.add_sample(replace(sample, win=False))
+    [stats] = agg.builds.values()
+    assert (stats.spells["4-12"], stats.spell_wins["4-12"]) == (2, 1)
+    assert stats.starter_wins[sample.starters or ""] == 1
+
+
+def test_itens_iniciais_sao_os_da_base() -> None:
+    catalog = ItemCatalog.from_ddragon({
+        **ITEMS, "1056": item("Anel de Doran", 400, ["SpellDamage"], depth=1),
+        "3340": item("Amuleto", 0, ["Trinket"], depth=1),
+    })
+    base = [(10_000, 2003), (11_000, 1056), (12_000, 3340), (13_000, 2003)]
+    assert starters_key([*base, (240_000, 1052)], catalog) == "1056-2003-2003"
+    assert starters_key([(240_000, 1052)], catalog) is None
+
+
+def test_item_inicial_vendido_na_base_nao_conta() -> None:
+    timeline = make_timeline("eu", [1001, 2003], SKILLS)
+    events = timeline["info"]["frames"][0]["events"]
+    events.append({"type": "ITEM_SOLD", "participantId": 1, "itemId": 1001, "timestamp": 2500})
+    events += [{"type": "ITEM_PURCHASED", "participantId": 1, "itemId": i, "timestamp": 900_000} for i in (3089, 3157)]
+    match = make_match("BR1_1", [player("eu", MALPHITE, "MIDDLE", True, [])])
+    sample = extract_build(match, timeline, "eu", CATALOG)
+    assert sample is not None and sample.starters == "2003"
+
+
+def test_feiticos_raros_na_rota_sao_marcados() -> None:
+    build = ap_mid(12, 9)
+    build.spells, build.spell_wins = Counter({"4-21": 9, "4-12": 3}), Counter({"4-21": 7, "4-12": 2})
+    comum = BuildStats("16.23", MALPHITE, "MIDDLE", (3068, 3075), 200, 100, spells=Counter({"4-12": 200}))
+    [s] = pick_sciences([build, comum], [baseline(mid=60)], PatchChanges(), CATALOG, {MALPHITE: "Malphite"})
+    assert s.spells == Loadout(12, [("4-21", 9, 7), ("4-12", 3, 2)], unusual=True)
+    assert s.starters is None  # a coleta ainda não juntou
+
+
+def test_build_do_dia_a_dia_com_feiticos_raros_entra_se_for_forte() -> None:
+    names = {MALPHITE: "Malphite"}
+    comum = BuildStats("16.23", MALPHITE, "TOP", (3068, 3075), 900, 450, spells=Counter({"4-12": 900}))
+    rara = BuildStats("16.23", MALPHITE, "TOP", (3075, 3068), 40, 30,
+                      spells=Counter({"4-11": 40}), spell_wins=Counter({"4-11": 30}))
+    [s] = pick_sciences([comum, rara], [baseline()], PatchChanges(), CATALOG, names)
+    assert s.items == [3075, 3068] and s.spells is not None and s.spells.unusual
+    rara.spell_wins = Counter({"4-11": 20})  # com esses feitiços, ganha só metade
+    assert pick_sciences([comum, rara], [baseline()], PatchChanges(), CATALOG, names) == []
+
+
+# ---------- Builds fortes fora do meta ----------
+
+def test_forte_pede_amostra_e_folga() -> None:
+    assert is_strong(20, 15) and is_strong(150, 87)
+    assert not is_strong(10, 10)   # amostra pequena
+    assert not is_strong(150, 78)  # 52%: pode ser sorte
+
+
+def test_build_forte_em_rota_secundaria_entra() -> None:
+    """Ex.: Sion na selva de tanque: os itens são os de sempre e a rota já passou dos 15%."""
+    names = {MALPHITE: "Malphite"}
+    base = baseline(top=78, mid=22)
+    tanque = BuildStats("16.23", MALPHITE, "MIDDLE", (3068, 3075), 60, 40)
+    [s] = pick_sciences([tanque], [base], PatchChanges(), CATALOG, names)
+    assert s.title == "Malphite Tanque no Mid"
+    tanque.wins = 31  # 52%: rota secundária comum
+    assert pick_sciences([tanque], [base], PatchChanges(), CATALOG, names) == []
+
+
+def test_build_forte_que_se_espalhou_continua_na_lista() -> None:
+    names = {MALPHITE: "Malphite"}
+    base = baseline()
+    base.items.update({3089: 10, 3157: 12})  # 22% e 20% das partidas
+    popular = BuildStats("16.23", MALPHITE, "TOP", (3089, 3157), 60, 42)
+    assert len(pick_sciences([popular], [base], PatchChanges(), CATALOG, names)) == 1
+    popular.wins = 31
+    assert pick_sciences([popular], [base], PatchChanges(), CATALOG, names) == []
+
+
+def test_mesma_ideia_em_ordens_diferentes_conta_junto() -> None:
+    names = {MALPHITE: "Malphite"}
+    ordens = [ap_mid(5, 4), ap_mid(4, 3, core=(3157, 3089)), ap_mid(4, 2, core=(6653, 3089))]
+    ordens[1].thirds = Counter({3068: 4})
+    [s] = pick_sciences(ordens, [baseline()], PatchChanges(), CATALOG, names)
+    assert (s.games, s.wins, s.win_rate_basis) == (13, 9, "style")
+    assert s.items == [3089, 3157, 6653]  # a sequência é a da ordem mais jogada
+
+    perdendo = [ap_mid(5, 1), ap_mid(4, 1, core=(3157, 3089)), ap_mid(4, 2, core=(6653, 3089))]
+    assert pick_sciences(perdendo, [baseline()], PatchChanges(), CATALOG, names) == []
+
+
+def test_quando_nao_cabem_todas_a_forte_passa_na_frente_dos_especialistas() -> None:
+    builds, bases = [], []
+    for champion_id in range(1, MAX_SCIENCES + 1):  # lotação só com builds de especialistas
+        b = replace(ap_mid(30, 12), champion_id=champion_id)
+        b.players, b.player_wins = Counter({"mono": 30}), Counter({"mono": 12})
+        builds.append(b)
+        bases.append(replace(baseline(), champion_id=champion_id))
+    # Moda nova: muita gente ganhando, ninguém ainda repetiu 4 vezes.
+    builds.append(replace(ap_mid(25, 19), champion_id=999, players=Counter({f"p{i}": 1 for i in range(25)})))
+    bases.append(replace(baseline(), champion_id=999))
+
+    sciences = pick_sciences(builds, bases, PatchChanges(), CATALOG, {})
+    assert len(sciences) == MAX_SCIENCES
+    assert sciences[0].champion_id == 999
+
+
+def test_melhoria_do_ornn_nao_tira_o_item_da_lista() -> None:
+    catalog = ItemCatalog.from_ddragon({
+        **ITEMS,
+        "3152": item("Cinturão-foguete", 2600, ["SpellDamage"], into=["7011"]),
+        "7011": item("Cinturão do Ornn", 2600, ["SpellDamage"], depth=4, requiredAlly="Ornn"),
+    })
+    assert catalog.is_completed(3152)
+
+
 # ---------- Runas ----------
 
 def test_pagina_de_runas_vira_chave() -> None:
@@ -599,12 +738,15 @@ def test_bloco_de_builds_guarda_e_soma() -> None:
                        Counter({SKILLS: 4}), Counter({8229: 4}), Counter({PAGE: 4}))
     saved.players, saved.player_wins = Counter({"abc": 4}), Counter({"abc": 3})
     saved.later = [Counter({3031: 3}), Counter({3068: 2}), Counter()]
+    saved.spells, saved.spell_wins = Counter({"4-12": 3, "4-14": 1}), Counter({"4-12": 3, "4-14": 0})
+    saved.starters, saved.starter_wins = Counter({"1056-2003-2003": 4}), Counter({"1056-2003-2003": 3})
     assert unpack("16.23", MALPHITE, pack([saved])) == [saved]
     antigo = zlib.compress(b'[["MIDDLE",3089,3157,4,3,{},{},{},{},{}]]')  # sem os jogadores
     assert unpack("16.23", MALPHITE, antigo)[0].players == Counter()
     sem_resto = zlib.compress(b'[["MIDDLE",3089,3157,4,3,{},{},{},{},{},{"abc":[4,3]}]]')  # sem o 4º ao 6º
     [build] = unpack("16.23", MALPHITE, sem_resto)
     assert build.players == Counter({"abc": 4}) and build.later == [Counter(), Counter(), Counter()]
+    assert build.spells == Counter() and build.starters == Counter()  # antes de 2026-12-23
 
     outra = ap_mid(1, 0, core=(3157, 3089))
     merged = {b.core: b for b in merge_builds([saved], [ap_mid(2, 1), outra])}

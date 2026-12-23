@@ -21,6 +21,7 @@ import asyncio
 import logging
 import random
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -35,7 +36,8 @@ from app.science.items import ItemCatalog
 from app.science.patch_diff import PatchChanges, diff_champions, diff_items
 from app.science.runes import RuneCatalog
 from app.science.riot import PLATFORMS, BadRequestError, KeyRejectedError, ScienceRiot
-from app.science.scoring import ROLE_NAMES, pick_sciences
+from app.science.scoring import ROLE_NAMES, Loadout, pick_sciences
+from app.science.spells import SpellCatalog
 from app.science.store import Monochamp, ScienceStore
 
 logger = logging.getLogger("science")
@@ -105,6 +107,9 @@ class StaticData:
 
     async def runes(self, version: str) -> list[dict[str, Any]]:
         return await self._json(f"/cdn/{version}/data/{LANGUAGE}/runesReforged.json")
+
+    async def spells(self, version: str) -> dict[str, Any]:
+        return (await self._json(f"/cdn/{version}/data/{LANGUAGE}/summoner.json"))["data"]
 
 
 def is_monochamp(masteries: list[dict[str, Any]], now: datetime) -> bool:
@@ -249,6 +254,7 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
 
     catalog = ItemCatalog.from_ddragon(new_items)
     rune_catalog = RuneCatalog.from_ddragon(await static.runes(current))
+    spell_catalog = SpellCatalog.from_ddragon(await static.spells(current), f"{DDRAGON}/cdn/{current}")
     by_id = {int(c["key"]): c for c in new_champs.values()}
     patches = [_patch(current), _patch(previous)]
     sciences = pick_sciences(
@@ -261,6 +267,21 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
         it = catalog.get(item_id)
         return {"id": item_id, "name": it.name if it else str(item_id),
                 "iconUrl": f"{DDRAGON}/cdn/{current}/img/item/{item_id}.png"}
+
+    def spells_json(key: str) -> dict[str, Any]:
+        return {"items": [{**spell_catalog.get(int(i)).to_json(), "count": 1} for i in key.split("-")]}
+
+    def starters_json(key: str) -> dict[str, Any]:
+        # "1055-2003-2003" → a poção uma vez só, com a quantidade.
+        counts = Counter(int(i) for i in key.split("-"))
+        return {"items": [{**item(i), "count": n} for i, n in counts.items()]}
+
+    def loadout(data: Loadout | None, to_json: Callable[[str], dict[str, Any]]) -> dict[str, Any] | None:
+        return data and {
+            "games": data.games,
+            "unusual": data.unusual,
+            "options": [{**to_json(key), "games": games, "wins": wins} for key, games, wins in data.options],
+        }
 
     await store.publish({
         "patch": _patch(current),
@@ -286,6 +307,8 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
                     {"games": slot.games, "options": [{**item(i), "games": n} for i, n in slot.options]}
                     for slot in s.next_items
                 ],
+                "spells": loadout(s.spells, spells_json),
+                "starters": loadout(s.starters, starters_json),
                 "skills": s.skills,
                 "maxOrder": s.max_order,
                 "games": s.games,
@@ -303,6 +326,8 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
             for s in sciences
         ],
     })
+    # No log da coleta: é onde se confere se uma build entrou, sem abrir o app.
+    logger.info("Publicadas: %s", " | ".join(f"{s.title} ({s.tier}, {s.wins}/{s.games})" for s in sciences))
     return len(sciences)
 
 

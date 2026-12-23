@@ -41,7 +41,7 @@ class ItemCatalog:
                 boots = item_id if it.get("depth") == 2 else _tier2_from(raw, it)
             completed = (
                 boots is None
-                and not it.get("into")
+                and not _next_tier(raw, it)
                 and gold >= MIN_COMPLETED_GOLD
                 and not tags & {"Consumable", "Trinket"}
             )
@@ -87,6 +87,15 @@ class ItemCatalog:
         if share.get("Damage", 0) >= 0.5:
             return "AD"
         return None
+
+
+def _next_tier(raw: dict[int, dict[str, Any]], it: dict[str, Any]) -> list[int]:
+    """No que o item ainda pode virar NA LOJA. As melhorias do Ornn e as evoluções
+    automáticas não contam: o item já está completo sem elas."""
+    return [
+        int(i) for i in it.get("into", [])
+        if (up := raw.get(int(i))) and not up.get("requiredAlly") and up.get("gold", {}).get("purchasable")
+    ]
 
 
 def _tier2_from(raw: dict[int, dict[str, Any]], it: dict[str, Any]) -> int | None:

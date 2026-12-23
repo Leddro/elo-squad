@@ -43,6 +43,12 @@ class BuildStats:
     player_wins: Counter[str] = field(default_factory=Counter)  # vitórias de cada jogador
     # 4º, 5º e 6º item completo (um Counter por posição).
     later: list[Counter[int]] = field(default_factory=lambda: [Counter() for _ in range(LATER_SLOTS)])
+    # Feitiços e itens iniciais: partidas e vitórias de cada escolha. Vazios nas
+    # partidas lidas antes de 2026-12-23.
+    spells: Counter[str] = field(default_factory=Counter)
+    spell_wins: Counter[str] = field(default_factory=Counter)
+    starters: Counter[str] = field(default_factory=Counter)
+    starter_wins: Counter[str] = field(default_factory=Counter)
 
     @property
     def key(self) -> str:
@@ -60,6 +66,10 @@ class BuildStats:
         self.player_wins.update(other.player_wins)
         for mine, theirs in zip(self.later, other.later, strict=True):
             mine.update(theirs)
+        self.spells.update(other.spells)
+        self.spell_wins.update(other.spell_wins)
+        self.starters.update(other.starters)
+        self.starter_wins.update(other.starter_wins)
 
     def specialists(self) -> tuple[int, int]:
         """(partidas, vitórias) somando só quem é especialista nesta build."""
@@ -129,6 +139,12 @@ class Aggregator:
         if s.player:
             stats.players[s.player] += 1
             stats.player_wins[s.player] += s.win
+        if s.spells is not None:
+            stats.spells[s.spells] += 1
+            stats.spell_wins[s.spells] += s.win
+        if s.starters is not None:
+            stats.starters[s.starters] += 1
+            stats.starter_wins[s.starters] += s.win
         self.samples += 1
 
     def add_champion_game(self, g: ChampionGame) -> None:

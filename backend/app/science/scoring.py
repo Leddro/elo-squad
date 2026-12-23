@@ -2,10 +2,18 @@
 
 Ciência = build das partidas de elite que é INCOMUM (rota fora do padrão do
 campeão, ou sem nenhum dos itens principais dele) e que alguém joga de verdade:
-tem um especialista (repete a build) ou um mínimo de partidas. A taxa de
-vitória, de preferência a dos especialistas, NÃO decide quem entra: só o tier.
+tem um especialista (repete a build) ou um mínimo de partidas.
+
+Quem está GANHANDO MUITO (`is_strong`) tem dois direitos a mais:
+  - entra mesmo já um pouco popular (rota secundária ou item em até 30% das
+    partidas) ou só pelos feitiços raros: build forte se espalha, e sumir da
+    lista por isso esconderia a mecânica do momento;
+  - vai na frente quando não cabem todas.
+E a mesma ideia com os itens em ordens diferentes conta junto (`_style_pools`):
+Pistola > Rabadon e Rabadon > Pistola são o mesmo AP.
 """
 
+import logging
 import math
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -14,15 +22,26 @@ from app.science.aggregate import BuildStats, ChampionStats
 from app.science.items import ItemCatalog
 from app.science.patch_diff import PatchChanges
 
+logger = logging.getLogger(__name__)
+
 MIN_GAMES = 8                # partidas mínimas da build sem especialista
 MIN_CHAMPION_GAMES = 30      # abaixo disso não dá para dizer o que é "comum" no campeão
 OFF_ROLE_SHARE = 0.15        # rota em menos de 15% das partidas do campeão
 OFF_BUILD_SHARE = 0.15       # item em menos de 15% das partidas do campeão
 STAPLE_SHARE = 0.30          # item em 30% ou mais: é principal, e a build que o tem não é incomum
+SECOND_ROLE_SHARE = 0.30     # rota secundária: a build forte ainda conta como fora do padrão
+STRONG_MIN_GAMES = 20        # "forte" pede amostra: 20+ partidas...
+STRONG_WIN_RATE = 0.50       # ...e o winrate pessimista (Wilson) acima disso
+MIN_STYLE_GAMES = 12         # partidas somadas do mesmo estilo em ordens de compra diferentes
+MIN_LEADER_GAMES = 3         # a ordem que representa o estilo se repete pelo menos isso
+RARE_SPELLS_SHARE = 0.10     # feitiços em menos de 10% das partidas do campeão na rota
+RARE_STARTER_SHARE = 0.10
+MIN_LOADOUT_GAMES = 30       # partidas com feitiços/iniciais para dizer o que é raro
 PATCH_WEIGHT = 0.01          # por ponto de buff/nerf
 MAX_PATCH_BONUS = 0.05
 MAX_PER_CHAMPION = 3
-MAX_SCIENCES = 120
+MAX_PER_STYLE = 2            # do mesmo campeão, rota e estilo (ordens trocadas não tomam a vaga de outra ideia)
+MAX_SCIENCES = 120           # ~6,5 kB por Ciência: o documento do Firestore vai até 1 MiB
 
 ROLE_NAMES = {"TOP": "Top", "JUNGLE": "Selva", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Suporte"}
 _ROLE_PHRASE = {"TOP": "no Top", "JUNGLE": "na Selva", "MIDDLE": "no Mid", "BOTTOM": "no Bot", "UTILITY": "de Suporte"}
@@ -36,6 +55,14 @@ class NextSlot:
     """O que a build compra numa posição depois dos 3 itens principais."""
     games: int                      # partidas que chegaram a essa posição
     options: list[tuple[int, int]]  # (item, partidas), do mais comprado ao menos
+
+
+@dataclass(frozen=True, slots=True)
+class Loadout:
+    """Os feitiços ou os itens iniciais da build: a escolha mais usada e as alternativas."""
+    games: int                           # partidas com essa informação
+    options: list[tuple[str, int, int]]  # (chave, partidas, vitórias), da mais usada à menos
+    unusual: bool                        # a mais usada é rara no campeão nesta rota
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,11 +86,13 @@ class Science:
     # saíram): toda Ciência vem da coleta e a taxa é sempre a da build.
     source: str | None = None
     video_url: str | None = None
-    win_rate_basis: str = "build"  # build | specialist
+    win_rate_basis: str = "build"  # build | specialist | style (várias ordens somadas)
     keystone: int | None = None   # runa principal mais usada na build
     runes: str | None = None      # página de runas mais usada (runes.page_key)
     runes_games: int = 0          # partidas da build com essa página
     next_items: list[NextSlot] = field(default_factory=list)  # sugestão do 4º item em diante
+    spells: Loadout | None = None    # None enquanto a coleta não juntou
+    starters: Loadout | None = None
 
 
 # Tier: posição relativa entre as Ciências publicadas, pela nota que junta
@@ -145,15 +174,74 @@ def _merge_by_champion(champions: list[ChampionStats]) -> dict[int, ChampionStat
     return merged
 
 
-def _off_build(core: tuple[int, int], champ: ChampionStats, catalog: ItemCatalog) -> bool:
-    """Algum item raro no campeão e NENHUM dos principais: trocar só o 2º item da
-    build principal é adaptação à partida, não Ciência."""
-    if any(catalog.evolves(i) for i in core):
+def is_strong(games: int, wins: int) -> bool:
+    """Ganha mais do que perde com folga para não ser sorte: ~70% em 20 partidas,
+    ~57% em 150."""
+    return games >= STRONG_MIN_GAMES and wilson_lower_bound(wins, games) >= STRONG_WIN_RATE
+
+
+def _uncommon(build: BuildStats, champ: ChampionStats, catalog: ItemCatalog, strong: bool) -> bool:
+    """A build foge do padrão do campeão? Para a forte, o corte é mais largo."""
+    role_share = champ.roles[build.role] / champ.sample
+    if role_share < (SECOND_ROLE_SHARE if strong else OFF_ROLE_SHARE):
+        return True
+    if any(catalog.evolves(i) for i in build.core):
         # A base conta os itens do FIM da partida, quando o Manamune já virou
         # Muramana: não dá para saber a frequência.
         return False
-    shares = [champ.items[i] / champ.sample for i in core]
-    return min(shares) < OFF_BUILD_SHARE and max(shares) < STAPLE_SHARE
+    # Algum item raro e NENHUM dos principais: trocar só o 2º item da build
+    # principal é adaptação à partida, não Ciência.
+    shares = [champ.items[i] / champ.sample for i in build.core]
+    return max(shares) < STAPLE_SHARE and (strong or min(shares) < OFF_BUILD_SHARE)
+
+
+def _style_pools(rejected: list[BuildStats], catalog: ItemCatalog) -> list[BuildStats]:
+    """Builds incomuns com poucas partidas cada uma, somadas por campeão, rota e
+    estilo (AP, Tanque...). Quem representa é a ordem mais jogada: os itens são
+    os dela; partidas, runas, feitiços e o resto, do estilo inteiro. Só entra
+    se o estilo ganha pelo menos metade das partidas."""
+    groups: dict[tuple[int, str, str], list[BuildStats]] = {}
+    for b in rejected:
+        if style := catalog.archetype(list(b.core)):
+            groups.setdefault((b.champion_id, b.role, style), []).append(b)
+    pools: list[BuildStats] = []
+    for group in groups.values():
+        leader = max(group, key=lambda b: (b.games, b.wins, b.core))
+        if len(group) < 2 or leader.games < MIN_LEADER_GAMES:
+            continue
+        pool = BuildStats(leader.patch, leader.champion_id, leader.role, leader.core)
+        for b in group:
+            pool.merge(b)
+        # A sequência de itens é a de quem comprou nessa ordem.
+        pool.thirds, pool.later = leader.thirds, leader.later
+        if pool.games >= MIN_STYLE_GAMES and pool.wins * 2 >= pool.games:
+            pools.append(pool)
+    return pools
+
+
+@dataclass(slots=True)
+class LoadoutBase:
+    """Feitiços e itens iniciais de TODAS as builds do campeão na rota."""
+    spells: Counter[str] = field(default_factory=Counter)
+    starters: Counter[str] = field(default_factory=Counter)
+
+
+def _loadout_bases(builds: list[BuildStats]) -> dict[tuple[int, str], LoadoutBase]:
+    bases: dict[tuple[int, str], LoadoutBase] = {}
+    for b in builds:
+        base = bases.setdefault((b.champion_id, b.role), LoadoutBase())
+        base.spells.update(b.spells)
+        base.starters.update(b.starters)
+    return bases
+
+
+def _loadout(games: Counter[str], wins: Counter[str], base: Counter[str], rare: float) -> Loadout | None:
+    if not games:
+        return None
+    options = [(key, n, wins[key]) for key, n in games.most_common(MAX_OPTIONS)]
+    total = sum(base.values())
+    return Loadout(sum(games.values()), options,
+                   total >= MIN_LOADOUT_GAMES and base[options[0][0]] / total < rare)
 
 
 def pick_sciences(
@@ -169,64 +257,98 @@ def pick_sciences(
     by_champion = _merge_by_champion(champions)
     # Cada partida da base tem 10 jogadores (menos os sem rota, raros).
     base_matches = max(sum(c.games for c in by_champion.values()) / 10, 1)
-    candidates: list[tuple[tuple[int, int, float], Science]] = []
-    for build in _merge_by_build(builds):
+    merged = _merge_by_build(builds)
+    loadouts = _loadout_bases(merged)
+
+    accepted: list[tuple[BuildStats, bool]] = []  # (build, é a soma de um estilo)
+    few_games: list[BuildStats] = []
+    for build in merged:
         champ = by_champion.get(build.champion_id)
-        special_games, special_wins = build.specialists()
-        if not special_games and build.games < MIN_GAMES:
-            continue
         if champ is None or champ.sample < MIN_CHAMPION_GAMES:
             continue
-        off_role = champ.roles[build.role] / champ.sample < OFF_ROLE_SHARE
-        if not (off_role or _off_build(build.core, champ, catalog)):
-            continue
+        strong = is_strong(build.games, build.wins)
+        if not _uncommon(build, champ, catalog, strong):
+            spells = _loadout(build.spells, build.spell_wins,
+                              loadouts[build.champion_id, build.role].spells, RARE_SPELLS_SHARE)
+            # Itens do dia a dia com feitiços raros: outra ideia de jogo, se for forte.
+            # A força é a das partidas COM os feitiços, não a da build toda.
+            if not (spells and spells.unusual and is_strong(*spells.options[0][1:])):
+                continue
+        if build.games >= MIN_GAMES or build.specialists()[0]:
+            accepted.append((build, False))
+        else:
+            few_games.append(build)
+    covered = {(b.champion_id, b.role, catalog.archetype(list(b.core))) for b, _ in accepted}
+    accepted += [
+        (pool, True) for pool in _style_pools(few_games, catalog)
+        if (pool.champion_id, pool.role, catalog.archetype(list(pool.core))) not in covered
+    ]
 
+    candidates: list[tuple[tuple[bool, int, int, float], Science]] = []
+    for build, is_style in accepted:
+        champ = by_champion[build.champion_id]
+        role_share = champ.roles[build.role] / champ.sample
+        special_games, special_wins = build.specialists()
         items = list(build.core)
         if build.thirds:
             items.append(build.thirds.most_common(1)[0][0])
         skills = _typical_skills(build.skills)
-        games, wins = (special_games, special_wins) if special_games else (build.games, build.wins)
+        if special_games:
+            games, wins, basis = special_games, special_wins, "specialist"
+        else:
+            games, wins, basis = build.games, build.wins, "style" if is_style else "build"
+        base = loadouts[build.champion_id, build.role]
         science = Science(
             champion_id=build.champion_id,
             role=build.role,
             title=_title(champion_names.get(build.champion_id, "?"), catalog.archetype(items), build.role,
-                         off_role, catalog, items),
+                         role_share < SECOND_ROLE_SHARE, catalog, items),
             items=items,
             boots=build.boots.most_common(1)[0][0] if build.boots else None,
             skills=skills,
             max_order=max_order(skills),
             games=games,
             wins=wins,
-            win_rate_basis="specialist" if special_games else "build",
+            win_rate_basis=basis,
             score=wilson_lower_bound(wins, games) + _patch_bonus(build, items, changes),
-            pick_rate=champ.roles[build.role] / champ.sample * champ.games / base_matches,
+            pick_rate=role_share * champ.games / base_matches,
             ban_rate=champ.bans / ban_matches if ban_matches else 0.0,
             keystone=build.keystones.most_common(1)[0][0] if build.keystones else None,
             runes=page[0] if (page := _top(build.runes)) else None,
             runes_games=page[1] if page else 0,
             next_items=_next_items(build, items) if len(items) == 3 else [],
+            spells=_loadout(build.spells, build.spell_wins, base.spells, RARE_SPELLS_SHARE),
+            starters=_loadout(build.starters, build.starter_wins, base.starters, RARE_STARTER_SHARE),
         )
-        candidates.append(((special_games, build.games, science.score), science))
+        candidates.append(((is_strong(build.games, build.wins), special_games, build.games, science.score), science))
 
-    # Se não couberem todas, ficam as mais jogadas (especialistas primeiro).
+    # Se não couberem todas: as fortes primeiro e, depois, as mais jogadas
+    # (especialistas na frente).
     candidates.sort(key=lambda c: c[0], reverse=True)
     picked: list[Science] = []
     per_champion: Counter[int] = Counter()
+    per_style: Counter[tuple[int, str, str | None]] = Counter()
     titles: set[str] = set()
     for _, science in candidates:
-        if per_champion[science.champion_id] >= MAX_PER_CHAMPION:
+        style = (science.champion_id, science.role, catalog.archetype(science.items[:2]))
+        if per_champion[science.champion_id] >= MAX_PER_CHAMPION or per_style[style] >= MAX_PER_STYLE:
             continue
-        base = science.title
+        base_title = science.title
         for item_id in science.items:  # mesmo título no mesmo campeão: diferencia por um dos itens
             if science.title not in titles:
                 break
             it = catalog.get(item_id)
-            science = _with_title(science, f"{base} · {it.name if it else item_id}")
+            science = _with_title(science, f"{base_title} · {it.name if it else item_id}")
         titles.add(science.title)
         per_champion[science.champion_id] += 1
+        per_style[style] += 1
         picked.append(science)
         if len(picked) == MAX_SCIENCES:
             break
+    logger.info(
+        "Ciências: %d builds passaram na regra (%d fortes, %d estilos somados), %d publicadas",
+        len(candidates), sum(c[0][0] for c in candidates), sum(s for _, s in accepted), len(picked),
+    )
     return assign_tiers(picked)
 
 
