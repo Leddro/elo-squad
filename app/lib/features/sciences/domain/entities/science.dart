@@ -48,7 +48,49 @@ abstract class ScienceBuild with _$ScienceBuild {
     /// Sugestão do 4º item em diante, uma posição por entrada. Vazia em
     /// publicações antigas ou enquanto a coleta não juntou partidas longas.
     @Default([]) List<NextItemSlot> nextItems,
+
+    /// Feitiços de invocador e itens iniciais; null enquanto a coleta não
+    /// juntou (começaram a ser guardados em 2026-12-23).
+    Loadout? spells,
+    Loadout? starters,
   }) = _ScienceBuild;
+}
+
+/// Como a build começa a partida (feitiços ou itens iniciais): a escolha mais
+/// usada e as alternativas.
+@freezed
+abstract class Loadout with _$Loadout {
+  const Loadout._();
+
+  const factory Loadout({
+    required int games, // partidas com esta informação
+    required bool unusual, // a mais usada é rara no campeão nesta rota
+    required List<LoadoutOption> options, // da mais usada à menos
+  }) = _Loadout;
+
+  LoadoutOption get main => options.first;
+  List<LoadoutOption> get alternatives => options.skip(1).toList();
+}
+
+@freezed
+abstract class LoadoutOption with _$LoadoutOption {
+  const LoadoutOption._();
+
+  const factory LoadoutOption({
+    required List<LoadoutPiece> pieces, // os 2 feitiços ou os itens comprados
+    required int games,
+    required int wins,
+  }) = _LoadoutOption;
+
+  double get winRate => games == 0 ? 0 : wins / games;
+}
+
+@freezed
+abstract class LoadoutPiece with _$LoadoutPiece {
+  const factory LoadoutPiece({
+    required ScienceItem item, // feitiço ou item: nome e ícone
+    @Default(1) int count, // 2 poções = uma peça com 2
+  }) = _LoadoutPiece;
 }
 
 /// Uma posição da build depois dos itens principais (o 4º, o 5º...): o item
@@ -158,6 +200,9 @@ enum WinRateBasis {
 
   /// Partidas de quem é especialista nesta build.
   specialist,
+
+  /// Partidas do mesmo estilo (AP, Tanque...) com os itens em outras ordens.
+  style,
 
   /// Partidas do campeão (a build ainda tem poucas).
   champion,

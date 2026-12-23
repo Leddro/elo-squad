@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/presentation/theme/brand_colors.dart';
 import '../../../../core/presentation/widgets/network_avatar.dart';
 import '../../../../core/router/app_router.dart';
 import '../../domain/entities/science.dart';
@@ -76,6 +77,10 @@ class ScienceCard extends StatelessWidget {
               ],
               const SizedBox(height: 10),
               ScienceRates(science: science),
+              if (science.spells != null || science.starters != null) ...[
+                const SizedBox(height: 12),
+                _OpeningRow(science: science),
+              ],
               const SizedBox(height: 12),
               Text('Itens principais', style: text.labelMedium),
               const SizedBox(height: 4),
@@ -97,6 +102,91 @@ class ScienceCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Como a build começa: os feitiços e os itens iniciais mais usados.
+class _OpeningRow extends StatelessWidget {
+  const _OpeningRow({required this.science});
+
+  final ScienceBuild science;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    Widget group(String label, Loadout loadout) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Text(label, style: text.labelMedium),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            LoadoutIcons(option: loadout.main, size: 28),
+            if (loadout.unusual) const UnusualBadge(),
+          ],
+        ),
+      ],
+    );
+    return Wrap(
+      spacing: 24,
+      runSpacing: 8,
+      children: [
+        if (science.spells case final spells?) group('Feitiços', spells),
+        if (science.starters case final starters?)
+          group('Itens iniciais', starters),
+      ],
+    );
+  }
+}
+
+/// Ícones de uma escolha de feitiços ou de itens iniciais; "×2" quando o
+/// mesmo item é comprado mais de uma vez.
+class LoadoutIcons extends StatelessWidget {
+  const LoadoutIcons({super.key, required this.option, required this.size});
+
+  final LoadoutOption option;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 4,
+    children: [
+      for (final piece in option.pieces) ...[
+        ScienceItemIcon(item: piece.item, size: size),
+        if (piece.count > 1)
+          Text(
+            '×${piece.count}',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+      ],
+    ],
+  );
+}
+
+/// Marca a escolha que quase ninguém faz com o campeão nesta rota.
+class UnusualBadge extends StatelessWidget {
+  const UnusualBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: 'Menos de 10% das partidas do campeão nesta rota',
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: BrandColors.gold),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(
+          'Raro',
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: BrandColors.gold),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Rodapé do card: a runa principal (se já houver) e o convite para abrir.
@@ -188,6 +278,9 @@ class ScienceRates extends StatelessWidget {
             WinRateBasis.build => '${science.games} partidas com esta build',
             WinRateBasis.specialist =>
               '${science.games} partidas de especialistas nesta build',
+            WinRateBasis.style =>
+              '${science.games} partidas deste estilo, somando as ordens de '
+                  'compra',
             WinRateBasis.champion =>
               '*Do campeão (${science.games} partidas): a build ainda tem '
                   'poucas',
