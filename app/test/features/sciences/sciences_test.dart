@@ -253,6 +253,73 @@ void main() {
     },
   );
 
+  testWidgets('feitiços e itens iniciais no card e na build', (tester) async {
+    final malphite =
+        science('Malphite AP no Mid', 'Malphite', ScienceRole.middle).copyWith(
+          spells: Loadout(
+            games: 10,
+            unusual: true,
+            options: [
+              LoadoutOption(
+                pieces: [
+                  LoadoutPiece(item: item(4, 'Flash')),
+                  LoadoutPiece(item: item(21, 'Barreira')),
+                ],
+                games: 7,
+                wins: 5,
+              ),
+              LoadoutOption(
+                pieces: [
+                  LoadoutPiece(item: item(4, 'Flash')),
+                  LoadoutPiece(item: item(12, 'Teleporte')),
+                ],
+                games: 3,
+                wins: 1,
+              ),
+            ],
+          ),
+          starters: Loadout(
+            games: 10,
+            unusual: false,
+            options: [
+              LoadoutOption(
+                pieces: [
+                  LoadoutPiece(item: item(1056, 'Anel de Doran')),
+                  LoadoutPiece(item: item(2003, 'Poção de Vida'), count: 2),
+                ],
+                games: 10,
+                wins: 6,
+              ),
+            ],
+          ),
+        );
+    await openSciences(
+      tester,
+      FakeScienceRepository(
+        board: SciencesBoard(
+          patch: '16.24',
+          updatedAt: DateTime.now(),
+          builds: [malphite],
+        ),
+      ),
+    );
+    expect(find.text('Feitiços'), findsOneWidget);
+    expect(find.byTooltip('Barreira'), findsOneWidget);
+    expect(find.byTooltip('Teleporte'), findsNothing); // alternativa: só dentro
+    expect(find.text('×2'), findsOneWidget);
+    expect(find.text('Raro'), findsOneWidget); // só os feitiços são raros
+
+    await tester.tap(find.text('Malphite AP no Mid'));
+    await pumpFrames(tester);
+
+    expect(find.text('COMEÇO DE JOGO'), findsOneWidget);
+    expect(find.text('Flash + Barreira'), findsOneWidget);
+    expect(find.text('70% das partidas · 71% de vitória'), findsOneWidget);
+    expect(find.byTooltip('Teleporte'), findsOneWidget);
+    expect(find.text('30% das partidas · 33% de vitória'), findsOneWidget);
+    expect(find.text('Anel de Doran + Poção de Vida ×2'), findsOneWidget);
+  });
+
   testWidgets('build sem o resto ainda: explica', (tester) async {
     await openSciences(tester, FakeScienceRepository(board: board()));
     await tester.tap(find.text('Malphite AP no Mid'));
@@ -325,6 +392,22 @@ void main() {
       'pickRate': 0.04,
       'banRate': 0,
       'id': '54_${role}_3089_3157',
+      'winRateBasis': 'style',
+      'spells': {
+        'games': 9,
+        'unusual': true,
+        'options': [
+          {
+            'items': [
+              {'id': 4, 'name': 'Flash', 'iconUrl': null, 'count': 1},
+              {'id': 21, 'name': 'Barreira', 'iconUrl': null, 'count': 1},
+            ],
+            'games': 8,
+            'wins': 6,
+          },
+        ],
+      },
+      'starters': null,
       'nextItems': [
         {
           'games': 8,
@@ -391,6 +474,14 @@ void main() {
     expect(read.nextItems.single.main.item.name, 'Cajado do Vazio');
     expect(read.nextItems.single.main.games, 6);
     expect(read.nextItems.single.games, 8);
+    expect(read.winRateBasis, WinRateBasis.style);
+    expect(read.spells?.unusual, isTrue);
+    expect(read.spells?.main.pieces.map((p) => p.item.name), [
+      'Flash',
+      'Barreira',
+    ]);
+    expect(read.spells?.main.winRate, 0.75);
+    expect(read.starters, isNull);
   });
 
   test(
@@ -425,6 +516,8 @@ void main() {
       expect(build.keystone, isNull);
       expect(build.runes, isNull);
       expect(build.nextItems, isEmpty);
+      expect(build.spells, isNull);
+      expect(build.starters, isNull);
     },
   );
 

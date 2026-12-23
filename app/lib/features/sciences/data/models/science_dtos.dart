@@ -57,6 +57,8 @@ abstract class ScienceBuildDto with _$ScienceBuildDto {
     ScienceRuneDto? keystone,
     RunePageDto? runes,
     @Default([]) List<NextItemSlotDto> nextItems, // publicações antigas não têm
+    LoadoutDto? spells,
+    LoadoutDto? starters,
   }) = _ScienceBuildDto;
 
   factory ScienceBuildDto.fromJson(Json json) =>
@@ -91,8 +93,73 @@ abstract class ScienceBuildDto with _$ScienceBuildDto {
         for (final slot in nextItems)
           if (slot.options.isNotEmpty) slot.toEntity(),
       ],
+      spells: spells?.toEntity(),
+      starters: starters?.toEntity(),
     );
   }
+}
+
+@freezed
+abstract class LoadoutDto with _$LoadoutDto {
+  const LoadoutDto._();
+
+  const factory LoadoutDto({
+    @Default(0) int games,
+    @Default(false) bool unusual,
+    @Default([]) List<LoadoutOptionDto> options,
+  }) = _LoadoutDto;
+
+  factory LoadoutDto.fromJson(Json json) => _$LoadoutDtoFromJson(json);
+
+  /// Sem nenhuma opção, é como não ter a informação.
+  Loadout? toEntity() => options.isEmpty
+      ? null
+      : Loadout(
+          games: games,
+          unusual: unusual,
+          options: [for (final o in options) o.toEntity()],
+        );
+}
+
+@freezed
+abstract class LoadoutOptionDto with _$LoadoutOptionDto {
+  const LoadoutOptionDto._();
+
+  const factory LoadoutOptionDto({
+    @Default([]) List<LoadoutPieceDto> items,
+    @Default(0) int games,
+    @Default(0) int wins,
+  }) = _LoadoutOptionDto;
+
+  factory LoadoutOptionDto.fromJson(Json json) =>
+      _$LoadoutOptionDtoFromJson(json);
+
+  LoadoutOption toEntity() => LoadoutOption(
+    pieces: [for (final i in items) i.toEntity()],
+    games: games,
+    wins: wins,
+  );
+}
+
+/// Feitiço ou item inicial (mesmo formato do item, mais `count`).
+@freezed
+abstract class LoadoutPieceDto with _$LoadoutPieceDto {
+  const LoadoutPieceDto._();
+
+  const factory LoadoutPieceDto({
+    required int id,
+    required String name,
+    required String? iconUrl,
+    @Default(1) int count,
+  }) = _LoadoutPieceDto;
+
+  factory LoadoutPieceDto.fromJson(Json json) =>
+      _$LoadoutPieceDtoFromJson(json);
+
+  LoadoutPiece toEntity() => LoadoutPiece(
+    item: ScienceItem(id: id, name: name, iconUrl: iconUrl),
+    count: count,
+  );
 }
 
 @freezed

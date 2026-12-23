@@ -9,6 +9,9 @@ import '../providers/science_providers.dart';
 import '../widgets/role_icon.dart';
 import '../widgets/science_card.dart';
 
+String _share(int games, int total) =>
+    total == 0 ? '' : '${(games * 100 / total).round()}%';
+
 /// A build completa de uma Ciência, para o jogador copiar: os itens que
 /// valem no squad, a sugestão do resto, runas e habilidades. Lê a mesma
 /// publicação da lista, em tempo real.
@@ -49,6 +52,13 @@ class _BuildView extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
     children: [
       _Hero(science: science),
+      if (science.spells != null || science.starters != null) ...[
+        const SizedBox(height: 12),
+        HextechPanel(
+          title: 'Começo de jogo',
+          child: _Opening(science: science),
+        ),
+      ],
       const SizedBox(height: 12),
       HextechPanel(
         title: 'Itens principais',
@@ -173,6 +183,71 @@ class _ChampionPortrait extends StatelessWidget {
   }
 }
 
+/// Feitiços e itens iniciais: a escolha mais usada, com a taxa de vitória, e
+/// as alternativas.
+class _Opening extends StatelessWidget {
+  const _Opening({required this.science});
+
+  final ScienceBuild science;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 16,
+    children: [
+      if (science.spells case final spells?)
+        _LoadoutSection(title: 'Feitiços', loadout: spells),
+      if (science.starters case final starters?)
+        _LoadoutSection(title: 'Itens iniciais', loadout: starters),
+    ],
+  );
+}
+
+class _LoadoutSection extends StatelessWidget {
+  const _LoadoutSection({required this.title, required this.loadout});
+
+  final String title;
+  final Loadout loadout;
+
+  String _rates(LoadoutOption option) =>
+      '${_share(option.games, loadout.games)} das partidas · '
+      '${(option.winRate * 100).round()}% de vitória';
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final names = [
+      for (final p in loadout.main.pieces)
+        p.count > 1 ? '${p.item.name} ×${p.count}' : p.item.name,
+    ].join(' + ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Row(
+          spacing: 8,
+          children: [
+            Text(title, style: text.labelMedium),
+            if (loadout.unusual) const UnusualBadge(),
+          ],
+        ),
+        LoadoutIcons(option: loadout.main, size: 40),
+        Text(names, style: text.bodyMedium),
+        Text(_rates(loadout.main), style: text.bodySmall),
+        for (final option in loadout.alternatives)
+          Row(
+            spacing: 8,
+            children: [
+              Text('ou', style: text.labelSmall),
+              LoadoutIcons(option: option, size: 24),
+              Flexible(child: Text(_rates(option), style: text.labelSmall)),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
 /// Os itens que valem no bônus do squad, grandes e numerados. As botas
 /// ficam à parte: todo campeão compra, então não contam.
 class _CoreItems extends StatelessWidget {
@@ -289,9 +364,6 @@ class _NextItems extends StatelessWidget {
   const _NextItems({required this.science});
 
   final ScienceBuild science;
-
-  static String _share(int games, int total) =>
-      total == 0 ? '' : '${(games * 100 / total).round()}%';
 
   @override
   Widget build(BuildContext context) {
