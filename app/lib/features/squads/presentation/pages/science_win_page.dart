@@ -64,16 +64,23 @@ class _WinView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final science = win.scienceIn(board.value);
     final played = HextechPanel(
       title: 'Nesta partida',
-      subtitle:
-          'Vitória em ${dayMonth(win.playedAt)} · Tier ${win.tier} · '
-          '+${win.bonus} pts',
+      subtitle: [
+        'Vitória em ${dayMonthTime(win.playedAt)} · Tier ${win.tier} · '
+            '+${win.bonus} pts',
+        if (science != null && science.tier.label != win.tier)
+          'Hoje esta build está no Tier ${science.tier.label}.',
+      ].join('\n'),
       child: _PlayedItems(win: win),
     );
-    final science = win.scienceIn(board.value);
     if (science != null) {
-      return ScienceBuildView(science: science, played: played);
+      return ScienceBuildView(
+        science: science,
+        played: played,
+        playedTier: ScienceTier.fromLabel(win.tier),
+      );
     }
 
     return ListView(
