@@ -4,8 +4,9 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.science.bonus import BONUS, Publication, ScienceRef, matching_science, run
+from app.science.bonus import BONUS, FirestoreBonusStore, Publication, ScienceRef, matching_science, run
 from app.science.extract import extract_build
+from fake_firestore import FakeFirestore
 from test_science import AP_PURCHASES, CATALOG, MALPHITE, SKILLS, make_match, make_timeline, player
 
 PLAYED = datetime(2026, 11, 27, 20, tzinfo=UTC)
@@ -129,3 +130,25 @@ def test_rodada_guarda_o_resumo_e_a_flex_nao_baixa_a_linha_do_tempo() -> None:
     saved = store.saved["BR1_flex"]
     assert (saved["queue"], saved["win"], saved["role"], saved["bonus"]) == (440, True, "TOP", 0)
     assert riot.timelines == 0
+
+
+def test_registro_antigo_e_lido_de_novo_sem_perder_o_bonus() -> None:
+    # Antes da vida do squad o registro só tinha o bônus: sem o resumo, a
+    # partida não entra nas duplas nem no mural.
+    async def scenario() -> tuple[set[str], dict[str, Any], set[str]]:
+        db = FakeFirestore()
+        store = FirestoreBonusStore(db)
+        old = {"matchId": "BR1_a", "playedAt": PLAYED, "bonus": 12, "championName": "Malphite", "title": "AP", "tier": "B"}
+        await db.collection("scienceBonus").document("eu").set({"matches": {"BR1_a": old}})
+        before = await store.known_matches("eu")
+        await store.save_matches(
+            "eu", {"BR1_a": {"matchId": "BR1_a", "playedAt": PLAYED, "bonus": 0, "championName": "x", "kills": 7}}, PLAYED,
+        )
+        snap = await db.collection("scienceBonus").document("eu").get()
+        return before, snap.to_dict()["matches"]["BR1_a"], await store.known_matches("eu")
+
+    before, saved, after = asyncio.run(scenario())
+
+    assert before == set()
+    assert (saved["kills"], saved["bonus"], saved["tier"], saved["championName"]) == (7, 12, "B", "Malphite")
+    assert after == {"BR1_a"}

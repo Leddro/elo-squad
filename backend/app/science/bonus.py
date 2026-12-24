@@ -37,6 +37,7 @@ MATCH_ITEMS = 3
 VALID_FOR = timedelta(hours=24)  # a Ciência vale até 24 h depois de sair da lista
 MATCHES_PER_RUN = 20
 KEEP = timedelta(days=100)
+BONUS_FIELDS = ("championName", "title", "tier", "bonus")
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,7 +209,10 @@ class FirestoreBonusStore:
 
     async def known_matches(self, puuid: str) -> set[str]:
         snap = await self._db.collection(self.COLLECTION).document(puuid).get()
-        return set((snap.to_dict() or {}).get("matches", {})) if snap.exists else set()
+        matches = (snap.to_dict() or {}).get("matches", {}) if snap.exists else {}
+        # Registro antigo (só com o bônus, sem o resumo) conta como não lido: a
+        # partida é baixada de novo e passa a valer para duplas, mural e liga.
+        return {k for k, v in matches.items() if "kills" in v}
 
     async def save_matches(self, puuid: str, matches: dict[str, dict[str, Any]], now: datetime) -> None:
         ref = self._db.collection(self.COLLECTION).document(puuid)
@@ -217,7 +221,12 @@ class FirestoreBonusStore:
             k: v for k, v in ((snap.to_dict() or {}).get("matches", {}) if snap.exists else {}).items()
             if v["playedAt"] >= now - KEEP
         }
-        await ref.set({"matches": kept | matches})
+        # Bônus já dado não muda quando um registro antigo é lido de novo.
+        new = {
+            k: v | {f: kept[k][f] for f in BONUS_FIELDS if f in kept[k]} if kept.get(k, {}).get("bonus") else v
+            for k, v in matches.items()
+        }
+        await ref.set({"matches": kept | new})
 
 
 async def run_with(http: httpx.AsyncClient, settings: Any, db: Any) -> int:
