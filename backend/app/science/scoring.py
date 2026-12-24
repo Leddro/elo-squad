@@ -2,7 +2,8 @@
 
 Ciência = build das partidas de elite que é INCOMUM (rota fora do padrão do
 campeão, ou sem nenhum dos itens principais dele) e que alguém joga de verdade:
-tem um especialista (repete a build) ou um mínimo de partidas.
+tem um especialista (repete a build) ou um mínimo de partidas. O especialista só
+ajuda a entrar: a taxa de vitória e o tier saem de TODAS as partidas da build.
 
 Quem está GANHANDO MUITO (`is_strong`) tem dois direitos a mais:
   - entra mesmo já um pouco popular (rota secundária ou item em até 30% das
@@ -86,7 +87,7 @@ class Science:
     # saíram): toda Ciência vem da coleta e a taxa é sempre a da build.
     source: str | None = None
     video_url: str | None = None
-    win_rate_basis: str = "build"  # build | specialist | style (várias ordens somadas)
+    win_rate_basis: str = "build"  # build | style (várias ordens somadas)
     keystone: int | None = None   # runa principal mais usada na build
     runes: str | None = None      # página de runas mais usada (runes.page_key)
     runes_games: int = 0          # partidas da build com essa página
@@ -288,15 +289,10 @@ def pick_sciences(
     for build, is_style in accepted:
         champ = by_champion[build.champion_id]
         role_share = champ.roles[build.role] / champ.sample
-        special_games, special_wins = build.specialists()
         items = list(build.core)
         if build.thirds:
             items.append(build.thirds.most_common(1)[0][0])
         skills = _typical_skills(build.skills)
-        if special_games:
-            games, wins, basis = special_games, special_wins, "specialist"
-        else:
-            games, wins, basis = build.games, build.wins, "style" if is_style else "build"
         base = loadouts[build.champion_id, build.role]
         science = Science(
             champion_id=build.champion_id,
@@ -307,10 +303,10 @@ def pick_sciences(
             boots=build.boots.most_common(1)[0][0] if build.boots else None,
             skills=skills,
             max_order=max_order(skills),
-            games=games,
-            wins=wins,
-            win_rate_basis=basis,
-            score=wilson_lower_bound(wins, games) + _patch_bonus(build, items, changes),
+            games=build.games,
+            wins=build.wins,
+            win_rate_basis="style" if is_style else "build",
+            score=wilson_lower_bound(build.wins, build.games) + _patch_bonus(build, items, changes),
             pick_rate=role_share * champ.games / base_matches,
             ban_rate=champ.bans / ban_matches if ban_matches else 0.0,
             keystone=build.keystones.most_common(1)[0][0] if build.keystones else None,
@@ -320,7 +316,8 @@ def pick_sciences(
             spells=_loadout(build.spells, build.spell_wins, base.spells, RARE_SPELLS_SHARE),
             starters=_loadout(build.starters, build.starter_wins, base.starters, RARE_STARTER_SHARE),
         )
-        candidates.append(((is_strong(build.games, build.wins), build.games + special_games, science.score), science))
+        weight = build.games + build.specialists()[0]
+        candidates.append(((is_strong(build.games, build.wins), weight, science.score), science))
 
     # Se não couberem todas: as fortes primeiro e, depois, as mais jogadas. A
     # partida de um especialista vale por duas: mostra que alguém insiste na
