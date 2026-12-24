@@ -105,6 +105,24 @@ def test_rodada_grava_a_vitoria_com_bonus_e_ignora_as_conhecidas() -> None:
     assert (store.history_reads, store.history_since) == (1, PLAYED - timedelta(hours=24))
 
 
+def test_rodada_de_um_squad_so_confere_os_jogadores_dele() -> None:
+    riot = FakeRiot({"BR1_loss": (
+        make_match("BR1_loss", [player("eu", MALPHITE, "MIDDLE", False, [])], start_ms=int(PLAYED.timestamp() * 1000)),
+        {},
+    )})
+    store = FakeStore()
+
+    def check(only: set[str]) -> None:
+        asyncio.run(run(
+            riot, store, CATALOG, "americas", PLAYED + timedelta(hours=1), only=only,  # type: ignore[arg-type]
+        ))
+
+    check({"outro"})
+    assert store.saved == {}
+    check({"eu", "outro"})
+    assert set(store.saved) == {"BR1_loss"}
+
+
 def test_vitoria_guarda_a_build_jogada_para_o_app() -> None:
     timeline = make_timeline("eu", AP_PURCHASES, SKILLS)
     match = make_match("BR1_win", [player("eu", MALPHITE, "MIDDLE", True, [])], start_ms=int(PLAYED.timestamp() * 1000))

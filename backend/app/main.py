@@ -152,7 +152,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             from app.science.bonus import run_with
 
             db = firestore_async.client(fb_app)
-            app.state.bonus_job = lambda: run_with(http, settings, db)
+            app.state.bonus_job = lambda puuids=None: run_with(http, settings, db, puuids)
         yield
     # Ao sair do `async with`, as conexões são fechadas (servidor desligando).
 
@@ -281,6 +281,14 @@ async def set_squad_period(
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+@app.post("/squads/{squad_id}/refresh", status_code=204, responses=_SQUAD_ERRORS)
+async def refresh_squad(squad_id: str, request: Request, user: CurrentUser, services: ServicesDep) -> Response:
+    """O app chama ao abrir o squad: elo, ranking e partidas de agora. Não faz
+    nada se a última atualização tiver menos de 10 minutos."""
+    await services.ranking.refresh_for_member(user, squad_id, getattr(request.app.state, "bonus_job", None))
+    return Response(status_code=204)
+
+
 @app.delete("/squads/{squad_id}/members/{member_uid}", status_code=204, responses=_SQUAD_ERRORS)
 async def remove_squad_member(
     squad_id: str, member_uid: str, user: CurrentUser, services: ServicesDep,
@@ -384,15 +392,19 @@ _JOBS = [Depends(require_jobs_secret)]
 
 @app.post("/jobs/refresh-rankings", dependencies=_JOBS, include_in_schema=False)
 async def job_refresh_rankings(request: Request, services: ServicesDep) -> dict[str, int]:
-    """Bônus das Ciências e depois o ranking. Um disparador externo chama esta
-    rota a cada hora (o agendamento do GitHub Actions pula horários)."""
+    """Bônus das Ciências e depois o ranking de todos os squads. Um disparador
+    externo chama esta rota (o agendamento do GitHub Actions pula horários);
+    entre uma vez e outra, abrir um squad atualiza o dele."""
     wins = 0
-    if (bonus_job := getattr(request.app.state, "bonus_job", None)) is not None:
-        try:
-            wins = await bonus_job()
-        except Exception:  # o ranking (PDL) atualiza mesmo se o bônus falhar
-            logger.exception("Bônus das Ciências falhou")
-    return {"squads": await services.ranking.refresh(), "scienceWins": wins}
+    bonus_job = getattr(request.app.state, "bonus_job", None)
+
+    async def collect(puuids: set[str] | None) -> int:
+        nonlocal wins
+        wins = await bonus_job(puuids) if bonus_job is not None else 0
+        return wins
+
+    squads = await services.ranking.refresh(collect=collect)
+    return {"squads": squads, "scienceWins": wins}
 
 
 @app.post("/jobs/close-week", dependencies=_JOBS, include_in_schema=False)

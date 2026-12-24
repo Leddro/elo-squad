@@ -185,10 +185,13 @@ async def check_player(
 
 async def run(
     riot: ScienceRiot, store: BonusStore, catalog: ItemCatalog, region: str, now: datetime,
-    images: Images = Images(),
+    images: Images = Images(), only: set[str] | None = None,
 ) -> int:
-    """Devolve quantas vitórias com Ciência foram achadas nesta rodada."""
+    """Devolve quantas vitórias com Ciência foram achadas nesta rodada.
+    `only`: confere só estes jogadores (PUUIDs), quando um squad é aberto."""
     targets = await store.active_targets(now)
+    if only is not None:
+        targets = {puuid: since for puuid, since in targets.items() if puuid in only}
     if not targets:
         return 0
     loaded: list[Publication] = []
@@ -270,14 +273,14 @@ class FirestoreBonusStore:
         await ref.set({"matches": kept | new})
 
 
-async def run_with(http: httpx.AsyncClient, settings: Any, db: Any) -> int:
+async def run_with(http: httpx.AsyncClient, settings: Any, db: Any, only: set[str] | None = None) -> int:
     """Uma rodada com as dependências de verdade (proxy ou linha de comando)."""
     static = StaticData(http)
     version = (await static.versions())[0]
     catalog = ItemCatalog.from_ddragon(await static.items(version))
     images = Images(version, await static.champion_images(version))
     riot = ScienceRiot(http, settings.riot_api_key.get_secret_value())
-    wins = await run(riot, FirestoreBonusStore(db), catalog, settings.riot_region, datetime.now(UTC), images)
+    wins = await run(riot, FirestoreBonusStore(db), catalog, settings.riot_region, datetime.now(UTC), images, only)
     logger.info("Bônus: %d vitórias com Ciência · pedidos %d", wins, riot.calls)
     return wins
 

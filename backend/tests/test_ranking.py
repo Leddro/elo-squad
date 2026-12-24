@@ -8,6 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth import AuthUser
 from app.cache import TTLCache
 from app.config import Settings
 from app.main import app, get_jobs_secret
@@ -15,7 +16,7 @@ from app.models import RankedEntry, RiotId, Squad, SquadMember
 from app.ranking import absolute_lp, rank_step, week_id, week_start
 from app.ranking_service import RankingService, build_entries
 from app.riot_client import RiotClient
-from conftest import FakeRiot
+from conftest import FakeRiot, auth
 from fake_store import InMemoryStore
 
 # Quarta-feira da semana 2026-W48 (que começou na segunda, 23/11, 00:00 BRT).
@@ -264,6 +265,52 @@ def test_semana_sem_ganho_nao_tem_destaque(
     run(service.close_week())
 
     assert notifier.sent == []
+
+
+# ---------- Abrir o squad atualiza o ranking ----------
+
+def test_abrir_o_squad_atualiza_so_ele_e_no_maximo_a_cada_10_minutos(
+    service: RankingService, store: InMemoryStore, riot: FakeRiot, moment: Moment, brabos: Squad,
+) -> None:
+    store.squads["outro"] = squad_of("c")
+    riot.league["p-a"] = league("GOLD", "II", 54)
+    collected: list[set[str] | None] = []
+
+    async def collect(puuids: set[str] | None) -> int:
+        collected.append(puuids)
+        raise RuntimeError("bônus fora do ar")  # o ranking atualiza mesmo assim
+
+    member = AuthUser(uid="a", name=None)
+
+    assert run(service.refresh_for_member(member, "s1", collect)) is True
+    assert collected == [{"p-a", "p-b"}]
+    assert {squad_id for squad_id, _ in store.rankings} == {"s1"}
+
+    riot.league["p-a"] = league("GOLD", "I", 10)
+    moment.now += timedelta(minutes=9)
+    assert run(service.refresh_for_member(member, "s1", collect)) is False
+    moment.now += timedelta(minutes=1)
+    assert run(service.refresh_for_member(member, "s1", collect)) is True
+
+    [a] = [e for e in store.rankings[("s1", "2026-W48")].entries if e.uid == "a"]
+    assert a.current == entry("GOLD", "I", 10)
+    assert len(collected) == 2
+
+
+def test_dois_membros_abrindo_juntos_atualizam_uma_vez(service: RankingService, brabos: Squad) -> None:
+    async def both() -> list[bool]:
+        return await asyncio.gather(*(service.refresh_for_member(AuthUser(uid=u, name=None), "s1") for u in "ab"))
+
+    assert sorted(run(both())) == [False, True]
+
+
+def test_so_membro_atualiza_o_squad(client: TestClient, store: InMemoryStore) -> None:
+    store.squads["s1"] = squad_of("uid-1")
+
+    assert client.post("/squads/s1/refresh").status_code == 204
+    assert store.rankings
+    r = client.post("/squads/s1/refresh", headers=auth("intruso"))
+    assert (r.status_code, r.json()["code"]) == (404, "SQUAD_NOT_FOUND")
 
 
 # ---------- Rotas /jobs (segredo do Cloud Scheduler) ----------

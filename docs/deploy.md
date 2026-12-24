@@ -68,7 +68,9 @@ No GitHub, no repositório: **Settings → Secrets and variables → Actions**.
 O workflow `.github/workflows/jobs.yml` atualiza o ranking a cada hora e fecha
 a semana na segunda às 00:05 (Brasília). Para testar na hora: **Actions →
 Tarefas do ranking → Run workflow**. O GitHub pode atrasar tarefas agendadas
-em alguns minutos e as desliga após 60 dias sem commits no repositório.
+em alguns minutos, pular horários e as desliga após 60 dias sem commits no
+repositório. Entre uma vez e outra, abrir um squad no app atualiza o ranking
+dele (`POST /squads/{id}/refresh`, no máximo a cada 10 minutos).
 
 ### App apontando para o Render
 
