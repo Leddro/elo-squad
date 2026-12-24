@@ -80,6 +80,7 @@ SquadLife squadLifeFromJson(Json json) {
           until: _date(_map(value)['until']),
         ),
     },
+    trackedSince: _dateOrNull(json['trackedSince']),
   );
 }
 
@@ -164,6 +165,11 @@ LiveGame liveGameFromJson(Json g) => LiveGame(
 ChampionCount _champion(Json c) =>
     ChampionCount(name: c['name'] as String, games: _int(c['games']));
 
+/// Servidor antigo só manda as horas, com uma casa decimal.
+int _minutes(Json stats) => stats['minutes'] == null
+    ? (((stats['hours'] as num?) ?? 0) * 60).round()
+    : _int(stats['minutes']);
+
 Wrapped wrappedFromJson(Json json) {
   final squad = _map(json['squad']);
   return Wrapped(
@@ -171,7 +177,7 @@ Wrapped wrappedFromJson(Json json) {
     squad: WrappedSquad(
       games: _int(squad['games']),
       wins: _int(squad['wins']),
-      hours: (squad['hours'] as num).toDouble(),
+      minutes: _minutes(squad),
       pentas: _int(squad['pentas']),
       topChampion: squad['topChampion'] == null
           ? null
@@ -190,7 +196,7 @@ Wrapped wrappedFromJson(Json json) {
           kills: _int(m['kills']),
           deaths: _int(m['deaths']),
           assists: _int(m['assists']),
-          hours: (m['hours'] as num).toDouble(),
+          minutes: _minutes(m),
           pentas: _int(m['pentas']),
           leaguePoints: _int(m['leaguePoints']),
           champions: [for (final c in _list(m['champions'])) _champion(c)],
@@ -200,5 +206,6 @@ Wrapped wrappedFromJson(Json json) {
           funFact: m['funFact'] as String?,
         ),
     ],
+    trackedSince: _dateOrNull(json['trackedSince']),
   );
 }

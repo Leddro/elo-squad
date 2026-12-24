@@ -4,9 +4,12 @@ import 'package:elo_squad/core/error/failure.dart';
 import 'package:elo_squad/core/presentation/share_image.dart';
 import 'package:elo_squad/features/squad_life/domain/entities/squad_life.dart';
 import 'package:elo_squad/features/squad_life/presentation/widgets/feed_tab.dart';
+import 'package:elo_squad/features/squad_life/presentation/widgets/life_format.dart';
 import 'package:elo_squad/features/squad_life/presentation/widgets/rivalry_tab.dart';
 import 'package:elo_squad/features/squad_life/presentation/widgets/stats_tab.dart';
 import 'package:elo_squad/features/squads/domain/entities/squad_ranking.dart';
+import 'package:elo_squad/features/squads/presentation/widgets/ranking_section.dart'
+    show dayMonth;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -387,7 +390,7 @@ void main() {
           squad: WrappedSquad(
             games: 10,
             wins: 6,
-            hours: 5.5,
+            minutes: 330,
             pentas: 1,
             topChampion: ChampionCount(name: 'Wukong', games: 4),
             bestDuo: null,
@@ -401,7 +404,7 @@ void main() {
               kills: 50,
               deaths: 20,
               assists: 70,
-              hours: 5.5,
+              minutes: 330,
               pentas: 1,
               leaguePoints: 25,
               champions: [ChampionCount(name: 'Wukong', games: 4)],
@@ -418,6 +421,7 @@ void main() {
 
     expect(find.text('Dezembro de 2026'), findsOneWidget);
     expect(find.text('60%'), findsOneWidget);
+    expect(find.text('5 h 30 min'), findsOneWidget);
 
     await tester.drag(find.byType(PageView), const Offset(-500, 0));
     await pumpFrames(tester);
@@ -427,6 +431,67 @@ void main() {
     await tester.drag(find.byType(PageView), const Offset(-500, 0));
     await pumpFrames(tester);
     expect(find.text('1 pentakill. Lenda.'), findsOneWidget);
+  });
+
+  testWidgets('mês anterior ao registro das partidas não tem botão', (
+    tester,
+  ) async {
+    await openSquad(
+      tester,
+      life: FakeSquadLifeRepository(
+        life: SquadLife(trackedSince: DateTime.now()),
+      ),
+    );
+    await openTab(tester, 'Liga');
+
+    final previous = previousSeason(seasonOf(DateTime.now()));
+    expect(find.text('Este mês'), findsOneWidget);
+    expect(find.text(seasonLabel(previous)), findsNothing);
+  });
+
+  testWidgets('retrospectiva diz desde quando há partidas guardadas', (
+    tester,
+  ) async {
+    final since = DateTime.now();
+    await openSquad(
+      tester,
+      life: FakeSquadLifeRepository(
+        wrappedResult: Wrapped(
+          label: 'Mês',
+          squad: const WrappedSquad(
+            games: 1,
+            wins: 1,
+            minutes: 30,
+            pentas: 0,
+            topChampion: null,
+            bestDuo: null,
+            mvpUid: null,
+          ),
+          members: const [],
+          trackedSince: since,
+        ),
+      ),
+    );
+    await openTab(tester, 'Liga');
+
+    // Mês inteiro antes do registro: não diz que ninguém jogou.
+    final previous = previousSeason(seasonOf(since));
+    await tester.tap(find.text(seasonLabel(previous)));
+    await pumpFrames(tester);
+    expect(
+      find.textContaining('partidas do squad desde ${dayMonth(since)}'),
+      findsOneWidget,
+    );
+    await tester.pageBack();
+    await pumpFrames(tester);
+
+    await tester.tap(find.text('Este mês'));
+    await pumpFrames(tester);
+    expect(find.text('1 vitória e 0 derrotas'), findsOneWidget);
+    expect(
+      find.textContaining('guardadas pelo app, desde ${dayMonth(since)}'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('retrospectiva mostra o erro quando o servidor falha', (

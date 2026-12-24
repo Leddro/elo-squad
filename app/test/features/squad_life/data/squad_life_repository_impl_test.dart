@@ -85,6 +85,7 @@ Map<String, dynamic> stateDoc() => {
       'until': day.subtract(const Duration(days: 1)),
     },
   },
+  'trackedSince': day,
   // Campos internos do proxy: o app ignora.
   'feedSeen': {'BR1_1_a': day},
   'feedIndex': {'e1': day},
@@ -133,6 +134,7 @@ void main() {
     expect(state.bets.single.pick, BetPick.loss);
     expect(state.titleOf('b', day)!.text, 'Freguês');
     expect(state.titleOf('c', day), isNull); // vencido
+    expect(state.trackedSince, day);
   });
 
   test('a única dupla do squad só é de ouro se ganhar', () {
@@ -253,7 +255,8 @@ void main() {
       'squad': {
         'games': 10,
         'wins': 6,
-        'hours': 5.5,
+        'hours': 12.7,
+        'minutes': 762,
         'pentas': 1,
         'topChampion': {'name': 'Wukong', 'games': 4},
         'bestDuo': {'a': 'a', 'b': 'b', 'games': 3, 'wins': 3},
@@ -289,12 +292,16 @@ void main() {
           'funFact': '1 pentakill. Lenda.',
         },
       ],
+      'trackedSince': '2026-12-18T15:00:00Z',
     });
 
     final wrapped = await repository.wrapped('s1', '2026-12');
 
     expect(adapter.requests.single.queryParameters, {'period': '2026-12'});
     expect(wrapped.squad.topChampion!.name, 'Wukong');
+    expect(wrapped.squad.minutes, 762);
+    expect(wrapped.members.single.minutes, 330); // servidor antigo: só horas
+    expect(wrapped.trackedSince, day);
     expect(wrapped.members.single.kda, 6);
     expect(wrapped.members.single.bestGame!.kda, '12/1/9');
   });

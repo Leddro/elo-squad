@@ -210,6 +210,24 @@ def test_ranking_desafio_e_mural_contam_as_mesmas_partidas(
 
 
 @pytest.mark.usefixtures("squad")
+def test_guarda_desde_quando_ha_partidas_mesmo_que_o_registro_seja_podado(
+    ranking_service: RankingService, store: InMemoryStore, life_store: InMemoryLifeStore, moment: Moment,
+) -> None:
+    run(ranking_service.refresh())
+    assert "trackedSince" not in life_store.states["s1"]  # ninguém jogou ainda
+
+    first = WEDNESDAY + timedelta(hours=1)
+    log(store, "p-a", rec("BR1_1", first))
+    moment.now = WEDNESDAY + timedelta(hours=2)
+    run(ranking_service.refresh())
+    store.match_logs["p-a"] = {"BR1_2": rec("BR1_2", WEDNESDAY + timedelta(hours=3))}
+    moment.now = WEDNESDAY + timedelta(hours=4)
+    run(ranking_service.refresh())
+
+    assert life_store.states["s1"]["trackedSince"] == first
+
+
+@pytest.mark.usefixtures("squad")
 def test_primeira_rodada_nao_inunda_o_feed_com_o_que_ja_existia(
     ranking_service: RankingService, store: InMemoryStore, life_store: InMemoryLifeStore,
 ) -> None:
@@ -453,6 +471,8 @@ def test_rota_ao_vivo_e_retrospectiva(client: TestClient, store: InMemoryStore, 
     assert wrapped["members"][0]["funFact"] == "1 pentakill. Lenda."
     year = client.get(f"/squads/s1/wrapped?period={now.year}").json()
     assert year["label"] == str(now.year) and year["squad"]["games"] == 2
+    assert year["squad"]["minutes"] == 60 and year["members"][0]["minutes"] == 30
+    assert datetime.fromisoformat(year["trackedSince"]) == now - timedelta(minutes=50)
     assert client.get("/squads/s1/wrapped?period=dezembro").json()["code"] == "NOT_ALLOWED"
 
 

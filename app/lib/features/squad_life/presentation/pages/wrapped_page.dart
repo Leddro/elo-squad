@@ -9,6 +9,8 @@ import '../../../../core/presentation/widgets/hextech_decor.dart';
 import '../../../../core/presentation/widgets/network_avatar.dart';
 import '../../../squads/domain/entities/squad.dart';
 import '../../../squads/presentation/providers/squad_providers.dart';
+import '../../../squads/presentation/widgets/ranking_section.dart'
+    show dayMonth;
 import '../../domain/entities/squad_life.dart';
 import '../providers/squad_life_providers.dart';
 import '../widgets/life_format.dart';
@@ -103,7 +105,7 @@ class _WrappedPageState extends ConsumerState<WrappedPage> {
   Widget _slides(Squad squad, Wrapped wrapped) {
     final members = wrapped.members.where((m) => m.games > 0).toList();
     final slides = <Widget>[
-      _IntroSlide(squad: squad, wrapped: wrapped),
+      _IntroSlide(squad: squad, wrapped: wrapped, period: widget.period),
       if (wrapped.squad.games > 0) _SquadSlide(squad: squad, wrapped: wrapped),
       for (final m in members) _MemberSlide(squad: squad, member: m),
     ];
@@ -186,19 +188,23 @@ class _Big extends StatelessWidget {
   );
 }
 
-String _hours(double hours) =>
-    hours == hours.roundToDouble() ? '${hours.round()}' : formatValue(hours);
-
 class _IntroSlide extends StatelessWidget {
-  const _IntroSlide({required this.squad, required this.wrapped});
+  const _IntroSlide({
+    required this.squad,
+    required this.wrapped,
+    required this.period,
+  });
 
   final Squad squad;
   final Wrapped wrapped;
+  final String period;
 
   @override
   Widget build(BuildContext context) {
     final s = wrapped.squad;
     final text = Theme.of(context).textTheme;
+    final since = wrapped.trackedSince;
+    final tracking = trackingIn(period, since);
     return _Slide(
       children: [
         Text(squad.name.toUpperCase(), style: text.labelLarge),
@@ -212,7 +218,12 @@ class _IntroSlide extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        if (s.games == 0)
+        if (since != null && tracking == Tracking.notYet)
+          Text(
+            'O app guarda as partidas do squad desde ${dayMonth(since)}. '
+            'Antes disso, não dá para saber quem jogou.',
+          )
+        else if (s.games == 0)
           const Text('Ninguém jogou ranqueada neste período. Bora mudar isso?')
         else ...[
           _Big('${s.games}', 'partidas ranqueadas somando todo mundo'),
@@ -221,7 +232,13 @@ class _IntroSlide extends StatelessWidget {
             '${plural(s.wins, 'vitória', 'vitórias')} e '
             '${plural(s.games - s.wins, 'derrota', 'derrotas')}',
           ),
-          _Big(_hours(s.hours), 'horas de jogo'),
+          _Big(formatMinutes(s.minutes), 'de jogo, somando todo mundo'),
+          if (since != null && tracking == Tracking.partial)
+            Text(
+              'Conta as partidas guardadas pelo app, desde '
+              '${dayMonth(since)}.',
+              style: text.bodySmall,
+            ),
           const SizedBox(height: 8),
           Text('Arraste para o lado →', style: text.bodySmall),
         ],
@@ -296,7 +313,10 @@ class _MemberSlide extends StatelessWidget {
           formatValue(double.parse(m.kda.toStringAsFixed(2))),
           'KDA (${m.kills}/${m.deaths}/${m.assists})',
         ),
-        _Big(_hours(m.hours), 'horas de jogo · ${m.leaguePoints} pts na liga'),
+        _Big(
+          formatMinutes(m.minutes),
+          'de jogo · ${m.leaguePoints} pts na liga',
+        ),
         if (m.champions.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text('Mais jogados', style: text.labelLarge),

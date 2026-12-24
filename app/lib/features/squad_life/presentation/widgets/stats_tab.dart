@@ -28,7 +28,7 @@ class StatsTab extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        WrappedButtons(squad: squad),
+        WrappedButtons(squad: squad, trackedSince: life.trackedSince),
         const SizedBox(height: 24),
         LeagueSection(squad: squad, life: life),
         const SizedBox(height: 24),
@@ -41,17 +41,22 @@ class StatsTab extends ConsumerWidget {
 }
 
 class WrappedButtons extends StatelessWidget {
-  const WrappedButtons({super.key, required this.squad});
+  const WrappedButtons({super.key, required this.squad, this.trackedSince});
 
   final Squad squad;
+
+  /// Desde quando há partidas guardadas: mês anterior a isso não tem botão.
+  final DateTime? trackedSince;
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final current = seasonOf(now);
+    final previous = previousSeason(current);
     final options = [
       (current, 'Este mês'),
-      (previousSeason(current), seasonLabel(previousSeason(current))),
+      if (trackingIn(previous, trackedSince) != Tracking.notYet)
+        (previous, seasonLabel(previous)),
       (current.split('-').first, 'O ano de ${current.split('-').first}'),
     ];
     return Column(
