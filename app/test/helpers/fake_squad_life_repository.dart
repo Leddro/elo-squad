@@ -102,7 +102,7 @@ class FakeSquadLifeRepository implements SquadLifeRepository {
           squad: WrappedSquad(
             games: 0,
             wins: 0,
-            hours: 0,
+            minutes: 0,
             pentas: 0,
             topChampion: null,
             bestDuo: null,

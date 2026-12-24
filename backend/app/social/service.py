@@ -87,6 +87,10 @@ def period_extras(squad_id: str, period_id: str, games_by_uid: GamesByUid, final
     }
 
 
+def first_game_at(games_by_uid: GamesByUid) -> datetime | None:
+    return min((g.played_at for games in games_by_uid.values() for g in games), default=None)
+
+
 def add_points(changes: Changes, season: str, uid: str, points: int) -> None:
     """Pontos extras da liga (soma com outros da mesma rodada)."""
     key = ("leagueExtras", season, uid)
@@ -213,6 +217,8 @@ class LifeService:
             if SquadTitle.model_validate(title).until <= now:
                 changes[("titles", uid)] = DELETE
         self._season(squad_id, squad, state, all_games, now, changes, events, notes)
+        if "trackedSince" not in state and (first := first_game_at(all_games)) is not None:
+            changes[("trackedSince",)] = first  # fixo: o registro só guarda 100 dias
         changes[("duos",)] = [_dump(d) for d in stats.duo_stats(all_games)[:30]]
 
         await self._write(squad_id, changes, events, state.get("feedIndex", {}), now)
@@ -746,7 +752,7 @@ class LifeService:
             total = stats.merge_months(months)
             members.append(WrappedMember(
                 uid=uid, games=total.games, wins=total.wins, kills=total.kills, deaths=total.deaths,
-                assists=total.assists, hours=round(total.minutes / 60, 1), pentas=total.pentas,
+                assists=total.assists, hours=round(total.minutes / 60, 1), minutes=total.minutes, pentas=total.pentas,
                 league_points=total.league_points, champions=total.champions, best_game=total.best_game,
                 fun_fact=stats.fun_fact(total),
             ))
@@ -764,10 +770,14 @@ class LifeService:
         active = [m for m in members if m.games]
         squad_stats = WrappedSquad(
             games=sum(m.games for m in members), wins=sum(m.wins for m in members),
-            hours=round(sum(m.hours for m in members), 1), pentas=sum(m.pentas for m in members),
+            hours=round(sum(m.hours for m in members), 1), minutes=sum(m.minutes for m in members),
+            pentas=sum(m.pentas for m in members),
             top_champion=stats.ChampionCount(name=champions.most_common(1)[0][0],
                                              games=champions.most_common(1)[0][1]) if champions else None,
             best_duo=best_duo,
             mvp_uid=max(active, key=lambda m: (m.league_points, m.wins)).uid if active else None,
         )
-        return Wrapped(label=label, squad=squad_stats, members=members)
+        return Wrapped(
+            label=label, squad=squad_stats, members=members,
+            tracked_since=state.get("trackedSince") or first_game_at(all_games),
+        )

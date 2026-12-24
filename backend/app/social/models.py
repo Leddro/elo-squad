@@ -266,7 +266,8 @@ class WrappedMember(CamelModel):
     kills: int
     deaths: int
     assists: int
-    hours: float
+    hours: float  # só para APKs antigos: o app usa os minutos
+    minutes: int
     pentas: int
     league_points: int
     champions: list[ChampionCount]
@@ -278,6 +279,7 @@ class WrappedSquad(CamelModel):
     games: int
     wins: int
     hours: float
+    minutes: int
     pentas: int
     top_champion: ChampionCount | None
     best_duo: DuoStat | None
@@ -289,3 +291,6 @@ class Wrapped(CamelModel):
     label: str  # "Dezembro de 2026" ou "2026"
     squad: WrappedSquad
     members: list[WrappedMember]  # mais partidas primeiro
+    # A partida mais antiga que o app guardou do squad (None = nenhuma): antes
+    # dela, "ninguém jogou" quer dizer "não sabemos".
+    tracked_since: datetime | None = None

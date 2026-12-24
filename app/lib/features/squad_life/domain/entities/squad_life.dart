@@ -34,6 +34,9 @@ abstract class SquadLife with _$SquadLife {
 
     /// uid → título temporário (pode estar vencido: use [titleOf]).
     @Default({}) Map<String, SquadTitle> titles,
+
+    /// A partida mais antiga que o app guardou do squad (null = não se sabe).
+    DateTime? trackedSince,
   }) = _SquadLife;
 
   static const empty = SquadLife();
@@ -327,6 +330,9 @@ abstract class Wrapped with _$Wrapped {
 
     /// Mais partidas primeiro.
     required List<WrappedMember> members,
+
+    /// A partida mais antiga que o app guardou do squad (null = não se sabe).
+    DateTime? trackedSince,
   }) = _Wrapped;
 }
 
@@ -335,7 +341,7 @@ abstract class WrappedSquad with _$WrappedSquad {
   const factory WrappedSquad({
     required int games,
     required int wins,
-    required double hours,
+    required int minutes,
     required int pentas,
     required ChampionCount? topChampion,
     required DuoStat? bestDuo,
@@ -354,7 +360,7 @@ abstract class WrappedMember with _$WrappedMember {
     required int kills,
     required int deaths,
     required int assists,
-    required double hours,
+    required int minutes,
     required int pentas,
     required int leaguePoints,
     required List<ChampionCount> champions,

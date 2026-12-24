@@ -45,6 +45,35 @@ String previousSeason(String season) {
       : '$year-${(month - 1).toString().padLeft(2, '0')}';
 }
 
+/// Se o app já guardava as partidas do squad num período.
+enum Tracking {
+  /// O registro começou depois do período.
+  notYet,
+
+  /// O registro começou no meio dele.
+  partial,
+
+  /// O período inteiro (ou não se sabe desde quando há registro).
+  full,
+}
+
+/// [period]: "2026-12" (mês) ou "2026" (ano).
+Tracking trackingIn(String period, DateTime? trackedSince) {
+  if (trackedSince == null) return Tracking.full;
+  final first = seasonOf(trackedSince).substring(0, period.length);
+  return switch (first.compareTo(period)) {
+    > 0 => Tracking.notYet,
+    0 => Tracking.partial,
+    _ => Tracking.full,
+  };
+}
+
+/// 762 → "12 h 42 min"; 45 → "45 min"; 120 → "2 h".
+String formatMinutes(int minutes) => [
+  if (minutes >= 60) '${minutes ~/ 60} h',
+  if (minutes < 60 || minutes % 60 > 0) '${minutes % 60} min',
+].join(' ');
+
 /// 3.0 → "3"; 7.456 → "7,46".
 String formatValue(double value) {
   if (value == value.roundToDouble()) return value.toStringAsFixed(0);
