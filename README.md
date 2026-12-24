@@ -24,7 +24,7 @@ App Flutter ──HTTP──▶ Backend proxy (FastAPI) ──HTTP + chave──
      └── Firebase: login, leitura do Firestore, notificações (FCM)
 
 GitHub Actions (agendado) ──▶ proxy: atualiza o ranking de hora em hora e fecha a semana
-GitHub Actions (a cada 3 h) ──▶ coleta das Ciências ──▶ Firestore (sciences/current)
+GitHub Actions (a cada 3 h) ──▶ coleta das Ciências ──▶ Firestore (sciences/all)
 ```
 
 O app **nunca** tem acesso à chave da API: se ela estivesse no APK, qualquer pessoa poderia extraí-la. Todos os pedidos à Riot passam pelo proxy, publicado no Render.

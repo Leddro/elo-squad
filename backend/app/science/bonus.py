@@ -124,13 +124,14 @@ class BonusStore(Protocol):
 
 async def check_player(
     riot: ScienceRiot, region: str, puuid: str, since: datetime,
-    history: Callable[[], Awaitable[list[Publication]]], catalog: ItemCatalog, known: set[str],
+    history: Callable[[datetime], Awaitable[list[Publication]]], catalog: ItemCatalog, known: set[str],
 ) -> dict[str, dict[str, Any]]:
     """Partidas novas do jogador → registro de cada uma (bônus 0 se não valeu).
-    O histórico só é pedido quando há uma vitória para conferir."""
+    O histórico só é pedido quando há uma vitória para conferir. Da partida mais
+    antiga para a mais nova: o histórico pedido para a primeira serve às outras."""
     ids = await riot.ranked_match_ids(region, puuid, int(since.timestamp()), MATCHES_PER_RUN, queue=None)
     found: dict[str, dict[str, Any]] = {}
-    for match_id in ids:
+    for match_id in reversed(ids):
         if match_id in known:
             continue
         match = await riot.match(region, match_id)
@@ -143,7 +144,7 @@ async def check_player(
         if player is not None and player.get("win") and info.get("queueId") == RANKED_SOLO:
             # A linha do tempo (ordem dos itens) só para as vitórias.
             sample = extract_build(match, await riot.timeline(region, match_id), puuid, catalog)
-            sci = matching_science(sample, played_at, await history()) if sample else None
+            sci = matching_science(sample, played_at, await history(played_at)) if sample else None
             if sci is not None:
                 record |= {"championName": sci.champion_name, "title": sci.title, "tier": sci.tier,
                            "bonus": BONUS.get(sci.tier, 0)}
@@ -156,14 +157,16 @@ async def run(riot: ScienceRiot, store: BonusStore, catalog: ItemCatalog, region
     targets = await store.active_targets(now)
     if not targets:
         return 0
-    loaded: list[Publication] | None = None
+    loaded: list[Publication] = []
+    loaded_since: datetime | None = None
 
-    async def history() -> list[Publication]:
-        # O histórico tem uma publicação a cada 3 h do período inteiro: lido só
-        # na primeira vitória nova da rodada (na maioria das horas, nenhuma).
-        nonlocal loaded
-        if loaded is None:
-            loaded = await store.history(min(targets.values()) - VALID_FOR)
+    async def history(played_at: datetime) -> list[Publication]:
+        # O histórico tem uma publicação (centenas de Ciências) a cada 3 h: lido
+        # só quando há vitória nova, e só das 24 h antes dela em diante.
+        nonlocal loaded, loaded_since
+        since = played_at - VALID_FOR
+        if loaded_since is None or since < loaded_since:
+            loaded, loaded_since = await store.history(since), since
         return loaded
 
     wins = 0

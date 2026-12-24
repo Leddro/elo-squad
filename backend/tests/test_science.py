@@ -662,6 +662,24 @@ def test_quando_nao_cabem_todas_a_forte_passa_na_frente_dos_especialistas() -> N
     assert sciences[0].champion_id == 999
 
 
+def test_cada_rota_tem_as_suas_vagas() -> None:
+    """Ex.: Varus Top de Suserano não disputa vaga com as builds do Varus Bot."""
+    base = ChampionStats("16.23", MALPHITE, 1000, 500, Counter({"TOP": 860, "MIDDLE": 70, "JUNGLE": 70}))
+    outra_rota = [replace(ap_mid(100 + n, 50, core=core), role="JUNGLE")
+                  for n, core in enumerate([(3089, 3157), (3068, 3075), (3031, 3075)])]
+    sciences = pick_sciences([*outra_rota, ap_mid(63, 34)], [base], PatchChanges(), CATALOG, {})
+    assert Counter(s.role for s in sciences) == {"JUNGLE": 3, "MIDDLE": 1}
+
+
+def test_muita_gente_jogando_vale_mais_que_poucas_partidas_de_uma_pessoa() -> None:
+    base = baseline()
+    uma_pessoa = [replace(ap_mid(7, 2, core=core), players=Counter({"mono": 5}), player_wins=Counter({"mono": 2}))
+                  for core in [(3157, 3089), (3157, 6653)]]
+    moda = replace(ap_mid(63, 34), players=Counter({f"p{i}": 1 for i in range(63)}))
+    sciences = pick_sciences([*uma_pessoa, moda], [base], PatchChanges(), CATALOG, {})
+    assert (63, 34) in {(s.games, s.wins) for s in sciences}  # até 2 do mesmo estilo
+
+
 def test_melhoria_do_ornn_nao_tira_o_item_da_lista() -> None:
     catalog = ItemCatalog.from_ddragon({
         **ITEMS,
