@@ -12,6 +12,7 @@ import '../../../../core/router/app_router.dart';
 import '../../../summoner/domain/entities/ranked.dart';
 import '../../../summoner/presentation/formatters.dart';
 import '../../domain/entities/squad_ranking.dart';
+import '../widgets/ranking_section.dart' show refreshLabel;
 import '../widgets/squad_icon.dart';
 import '../../data/squad_data_providers.dart';
 import '../../domain/entities/squad.dart';
@@ -328,6 +329,7 @@ class _SquadMembers extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ranking = ref.watch(latestRankingProvider(squad.id)).value;
+    final refreshing = ref.watch(squadRefreshProvider(squad.id)).isLoading;
     final rows = _rows(ranking);
     return Column(
       children: [
@@ -340,17 +342,28 @@ class _SquadMembers extends ConsumerWidget {
         _Cascade(
           index: rows.length,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () => context.pushNamed(
-                  Routes.squad,
-                  pathParameters: {'squadId': squad.id},
+            padding: const EdgeInsets.fromLTRB(14, 4, 8, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ranking == null
+                      ? const SizedBox()
+                      : Text(
+                          // De quando são os elos acima.
+                          'Elo ${refreshLabel(ranking.updatedAt, refreshing: refreshing)}',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: const Color(0xFFA09B8C)),
+                        ),
                 ),
-                icon: const Icon(Icons.open_in_new, size: 18),
-                label: const Text('Abrir squad'),
-              ),
+                TextButton.icon(
+                  onPressed: () => context.pushNamed(
+                    Routes.squad,
+                    pathParameters: {'squadId': squad.id},
+                  ),
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('Abrir squad'),
+                ),
+              ],
             ),
           ),
         ),

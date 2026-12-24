@@ -113,9 +113,7 @@ class LeagueSection extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 if (life.league.isEmpty)
-                  const Text(
-                    'A liga começa na próxima atualização (de hora em hora).',
-                  )
+                  const Text('A liga começa na próxima atualização do squad.')
                 else
                   for (final (i, s) in life.league.indexed)
                     Padding(

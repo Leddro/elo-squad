@@ -56,9 +56,28 @@ class FakeSquadRepository implements SquadRepository {
     yield* _squadChanges.stream.map(find);
   }
 
+  final _rankingChanges = StreamController<void>.broadcast();
+
   @override
-  Stream<SquadRanking?> watchLatestRanking(String squadId) =>
-      Stream.value(rankings[squadId]);
+  Stream<SquadRanking?> watchLatestRanking(String squadId) async* {
+    yield rankings[squadId];
+    yield* _rankingChanges.stream.map((_) => rankings[squadId]);
+  }
+
+  /// O que o proxy faz ao pedir a atualização (por padrão, nada).
+  Future<void> Function(String squadId) onRefreshRanking = (_) async {};
+  final refreshedSquads = <String>[];
+
+  void setRanking(String squadId, SquadRanking ranking) {
+    rankings[squadId] = ranking;
+    _rankingChanges.add(null);
+  }
+
+  @override
+  Future<void> refreshRanking(String squadId) {
+    refreshedSquads.add(squadId);
+    return onRefreshRanking(squadId);
+  }
 
   @override
   Future<RiotId> linkRiotId(RiotId riotId) => onLink(riotId);

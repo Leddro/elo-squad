@@ -220,6 +220,14 @@ void main() {
       );
     });
 
+    test('atualizar o ranking: POST /squads/{id}/refresh', () async {
+      adapter.respond = (_) => ResponseBody.fromString('', 204);
+
+      await repository.refreshRanking('squad-9');
+
+      expect(adapter.requests.single.path, '/squads/squad-9/refresh');
+    });
+
     test('sair: POST /squads/{id}/leave', () async {
       adapter.respond = (_) => ResponseBody.fromString('', 204);
 

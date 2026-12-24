@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:elo_squad/features/squads/domain/entities/squad_ranking.dart';
 import 'package:elo_squad/core/error/failure.dart';
 import 'package:elo_squad/features/squads/presentation/pages/link_riot_id_page.dart';
 import 'package:elo_squad/features/squads/presentation/pages/squad_detail_page.dart';
+import 'package:elo_squad/features/summoner/domain/entities/ranked.dart';
 import 'package:elo_squad/features/summoner/domain/entities/riot_id.dart';
+import 'package:elo_squad/features/summoner/domain/entities/tier.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../helpers/fake_squad_repository.dart';
 import '../../../helpers/pump_app.dart';
+import 'ranking_and_push_test.dart' show ranking;
 
 void main() {
   /// Sobe o app logado (como uid-1) e abre a aba Squads.
@@ -195,6 +200,80 @@ void main() {
     expect(first.dy, lessThan(second.dy));
     expect(find.text('+40 pts'), findsOneWidget);
     expect(find.text('-10 pts'), findsOneWidget);
+  });
+
+  testWidgets('abrir o squad na lista atualiza o elo dos membros', (
+    tester,
+  ) async {
+    final squads = FakeSquadRepository(
+      account: linkedAccount,
+      squads: [makeSquad()],
+    );
+    SquadRanking rankingAt(DateTime updatedAt, Division division) =>
+        SquadRanking(
+          periodId: '2026-W48',
+          startsAt: DateTime.utc(2026, 11, 23),
+          endsAt: DateTime.utc(2026, 11, 30),
+          updatedAt: updatedAt,
+          isFinal: false,
+          entries: [
+            RankingEntry(
+              uid: 'uid-2',
+              displayName: null,
+              riotId: const RiotId('Ciclano', 'BR1'),
+              profileIconUrl: null,
+              current: RankedEntry(
+                tier: Tier.gold,
+                division: division,
+                lp: 10,
+                wins: 13,
+                losses: 10,
+              ),
+              lpDelta: 0,
+              games: 0,
+            ),
+          ],
+        );
+    squads.rankings['squad-1'] = rankingAt(
+      DateTime.now().subtract(const Duration(hours: 4)),
+      Division.ii,
+    );
+    final answer = Completer<void>();
+    squads.onRefreshRanking = (_) => answer.future;
+
+    await openSquadsTab(tester, squads);
+    expect(squads.refreshedSquads, isEmpty); // fechado: não gasta requisição
+    await tester.tap(find.text('Os Brabos'));
+    await pumpFrames(tester);
+
+    expect(squads.refreshedSquads, ['squad-1']);
+    expect(find.text('Ouro II'), findsOneWidget); // o salvo aparece na hora
+    expect(find.text('Elo atualizando…'), findsOneWidget);
+
+    squads.setRanking('squad-1', rankingAt(DateTime.now(), Division.i));
+    answer.complete();
+    await pumpFrames(tester);
+    expect(find.text('Ouro I'), findsOneWidget);
+    expect(find.text('Elo atualizado agora mesmo'), findsOneWidget);
+  });
+
+  testWidgets('atualização falhou: fica o ranking salvo, sem aviso de erro', (
+    tester,
+  ) async {
+    final squads = FakeSquadRepository(
+      account: linkedAccount,
+      squads: [makeSquad()],
+    );
+    squads.rankings['squad-1'] = ranking();
+    squads.onRefreshRanking = (_) async => throw const NoConnectionFailure();
+
+    await openSquadsTab(tester, squads);
+    await tester.tap(find.text('Os Brabos'));
+    await pumpFrames(tester);
+
+    expect(find.text('Ouro I'), findsNWidgets(2));
+    expect(find.text('Elo atualizado há 20 min'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   Future<void> openSettings(

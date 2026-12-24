@@ -49,6 +49,12 @@ String gamesByQueue(RankingEntry entry) => switch (entry.soloGames) {
   final solo => '$solo Solo/Duo e ${entry.games - solo} Flex',
 };
 
+/// "atualizando…" ou "atualizado há 3 h".
+String refreshLabel(DateTime updatedAt, {required bool refreshing}) =>
+    refreshing
+    ? 'atualizando…'
+    : 'atualizado ${formatTimeAgo(updatedAt, now: DateTime.now())}';
+
 String pointsLabel(int points) => '${points > 0 ? '+' : ''}$points pts';
 
 /// Ranking do período: PDL ganho na Solo/Duo + bônus das Ciências.
@@ -61,6 +67,7 @@ class RankingSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ranking = ref.watch(latestRankingProvider(squad.id));
+    final refreshing = ref.watch(squadRefreshProvider(squad.id)).isLoading;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -71,13 +78,14 @@ class RankingSection extends ConsumerWidget {
             ranking: value,
             squad: squad,
             uid: uid,
+            refreshing: refreshing,
           ),
           AsyncValue(hasValue: true) => const Card(
             child: ListTile(
               leading: Icon(Icons.hourglass_empty),
               title: Text('O ranking ainda não foi calculado.'),
               subtitle: Text(
-                'Ele é atualizado a cada hora: PDL ganho na Solo/Duo no '
+                'Ele é atualizado ao abrir o squad: PDL ganho na Solo/Duo no '
                 'período, mais o bônus das vitórias com Ciências.',
               ),
             ),
@@ -103,11 +111,13 @@ class _RankingCard extends StatelessWidget {
     required this.ranking,
     required this.squad,
     required this.uid,
+    required this.refreshing,
   });
 
   final SquadRanking ranking;
   final Squad squad;
   final String? uid;
+  final bool refreshing;
 
   @override
   Widget build(BuildContext context) {
@@ -115,8 +125,8 @@ class _RankingCard extends StatelessWidget {
     final range = periodRange(ranking.startsAt, ranking.endsAt);
     final subtitle = ranking.isFinal
         ? 'Resultado final de $range'
-        : '$range · ${_remaining(ranking.endsAt)} · atualizado '
-              '${formatTimeAgo(ranking.updatedAt, now: DateTime.now())}';
+        : '$range · ${_remaining(ranking.endsAt)} · '
+              '${refreshLabel(ranking.updatedAt, refreshing: refreshing)}';
 
     return Card(
       child: Column(
