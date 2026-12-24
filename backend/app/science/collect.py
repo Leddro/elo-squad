@@ -10,7 +10,7 @@
    Além dos monochamps, lê as partidas de todo o Desafiante: quem sobe com
    uma build nova muitas vezes tem pouca maestria no campeão.
 3. Grava os contadores, compara o patch atual com o anterior e publica
-   `sciences/current`.
+   `sciences/all`.
 
 Para quando o tempo acaba ou a chave da Riot é recusada; nos dois casos,
 grava o que já coletou e publica.
@@ -429,6 +429,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Coleta das Ciências")
     parser.add_argument("--minutes", type=float, default=45)
     parser.add_argument("--platforms", nargs="*", choices=sorted(PLATFORMS), help="padrão: todas")
-    parser.add_argument("--publish-only", action="store_true", help="só refaz sciences/current, sem chamar a Riot")
+    parser.add_argument("--publish-only", action="store_true", help="só refaz a publicação, sem chamar a Riot")
     args = parser.parse_args()
     raise SystemExit(asyncio.run(_main(args.minutes, args.platforms, args.publish_only)))

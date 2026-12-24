@@ -66,12 +66,14 @@ class FakeStore:
     def __init__(self) -> None:
         self.saved: dict[str, dict[str, Any]] = {}
         self.history_reads = 0
+        self.history_since: datetime | None = None
 
     async def active_targets(self, now: datetime) -> dict[str, datetime]:
         return {"eu": PLAYED - timedelta(days=1)}
 
     async def history(self, since: datetime) -> list[Publication]:
         self.history_reads += 1
+        self.history_since = since
         return [publication(PLAYED - timedelta(hours=2), MALPHITE_AP)]
 
     async def known_matches(self, puuid: str) -> set[str]:
@@ -98,7 +100,23 @@ def test_rodada_grava_a_vitoria_com_bonus_e_ignora_as_conhecidas() -> None:
     assert store.saved["BR1_loss"]["bonus"] == 0
     assert "BR1_velha" not in store.saved
     assert riot.timelines == 1  # linha do tempo só da vitória
-    assert store.history_reads == 1
+    # Só as publicações que podiam valer para a partida, não as do período inteiro.
+    assert (store.history_reads, store.history_since) == (1, PLAYED - timedelta(hours=24))
+
+
+def test_varias_vitorias_leem_o_historico_uma_vez() -> None:
+    timeline = make_timeline("eu", AP_PURCHASES, SKILLS)
+    riot = FakeRiot({  # da mais nova para a mais antiga, como a Riot manda
+        f"BR1_{h}": (make_match(f"BR1_{h}", [player("eu", MALPHITE, "MIDDLE", True, [])],
+                                start_ms=int((PLAYED - timedelta(hours=h)).timestamp() * 1000)), timeline)
+        for h in (0, 1, 2)
+    })
+    store = FakeStore()
+
+    asyncio.run(run(riot, store, CATALOG, "americas", PLAYED + timedelta(hours=1)))  # type: ignore[arg-type]
+
+    assert len(store.saved) == 3
+    assert (store.history_reads, store.history_since) == (1, PLAYED - timedelta(hours=26))
 
 
 def test_rodada_sem_vitoria_nova_nao_le_o_historico() -> None:

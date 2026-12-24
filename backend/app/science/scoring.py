@@ -39,9 +39,9 @@ RARE_STARTER_SHARE = 0.10
 MIN_LOADOUT_GAMES = 30       # partidas com feitiços/iniciais para dizer o que é raro
 PATCH_WEIGHT = 0.01          # por ponto de buff/nerf
 MAX_PATCH_BONUS = 0.05
-MAX_PER_CHAMPION = 3
+MAX_PER_ROLE = 3             # por campeão em cada rota: as do Varus Bot não tomam a vaga das do Top
 MAX_PER_STYLE = 2            # do mesmo campeão, rota e estilo (ordens trocadas não tomam a vaga de outra ideia)
-MAX_SCIENCES = 120           # ~6,5 kB por Ciência: o documento do Firestore vai até 1 MiB
+MAX_SCIENCES = 500
 
 ROLE_NAMES = {"TOP": "Top", "JUNGLE": "Selva", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Suporte"}
 _ROLE_PHRASE = {"TOP": "no Top", "JUNGLE": "na Selva", "MIDDLE": "no Mid", "BOTTOM": "no Bot", "UTILITY": "de Suporte"}
@@ -284,7 +284,7 @@ def pick_sciences(
         if (pool.champion_id, pool.role, catalog.archetype(list(pool.core))) not in covered
     ]
 
-    candidates: list[tuple[tuple[bool, int, int, float], Science]] = []
+    candidates: list[tuple[tuple[bool, int, float], Science]] = []
     for build, is_style in accepted:
         champ = by_champion[build.champion_id]
         role_share = champ.roles[build.role] / champ.sample
@@ -320,18 +320,20 @@ def pick_sciences(
             spells=_loadout(build.spells, build.spell_wins, base.spells, RARE_SPELLS_SHARE),
             starters=_loadout(build.starters, build.starter_wins, base.starters, RARE_STARTER_SHARE),
         )
-        candidates.append(((is_strong(build.games, build.wins), special_games, build.games, science.score), science))
+        candidates.append(((is_strong(build.games, build.wins), build.games + special_games, science.score), science))
 
-    # Se não couberem todas: as fortes primeiro e, depois, as mais jogadas
-    # (especialistas na frente).
+    # Se não couberem todas: as fortes primeiro e, depois, as mais jogadas. A
+    # partida de um especialista vale por duas: mostra que alguém insiste na
+    # ideia, sem deixar 7 partidas de uma pessoa passarem na frente de 60 de muita gente.
     candidates.sort(key=lambda c: c[0], reverse=True)
     picked: list[Science] = []
-    per_champion: Counter[int] = Counter()
+    per_role: Counter[tuple[int, str]] = Counter()
     per_style: Counter[tuple[int, str, str | None]] = Counter()
     titles: set[str] = set()
     for _, science in candidates:
-        style = (science.champion_id, science.role, catalog.archetype(science.items[:2]))
-        if per_champion[science.champion_id] >= MAX_PER_CHAMPION or per_style[style] >= MAX_PER_STYLE:
+        role = (science.champion_id, science.role)
+        style = (*role, catalog.archetype(science.items[:2]))
+        if per_role[role] >= MAX_PER_ROLE or per_style[style] >= MAX_PER_STYLE:
             continue
         base_title = science.title
         for item_id in science.items:  # mesmo título no mesmo campeão: diferencia por um dos itens
@@ -340,7 +342,7 @@ def pick_sciences(
             it = catalog.get(item_id)
             science = _with_title(science, f"{base_title} · {it.name if it else item_id}")
         titles.add(science.title)
-        per_champion[science.champion_id] += 1
+        per_role[role] += 1
         per_style[style] += 1
         picked.append(science)
         if len(picked) == MAX_SCIENCES:

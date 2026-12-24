@@ -9,7 +9,9 @@
   scienceBuildChunks/{patch}_{geração}_{n}   builds de vários campeões, cada um
                                    comprimido à parte (ver packing.py)
   sciencePatches/{patch}           buffs e nerfs detectados (uso interno)
-  sciences/current                 o que o app mostra (ÚNICO documento legível)
+  sciences/all                     o que o app mostra: todas as Ciências, comprimidas
+  sciences/current                 as melhores, sem compressão, para os apps de antes
+                                   de `sciences/all`. Só esta coleção é legível pelo app.
 
 Cota: o plano gratuito tem 50 mil leituras por dia para o projeto inteiro
 (ranking, app e Ciências), e cada documento lido conta uma. Por isso os dados
@@ -49,6 +51,8 @@ LEGACY_CHAMPIONS = "scienceChampions"
 LEGACY_TOTALS = "scienceTotals"
 # O documento do Firestore vai até 1 MiB; cada campeão já cabe em 900 kB (packing.py).
 MAX_CHUNK_BYTES = 1_000_000
+# Quantas vão em sciences/current: ~6,5 kB cada uma, sem compressão.
+CURRENT_SCIENCES = 120
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,15 +335,19 @@ class FirestoreScienceStore:
         })
 
     async def publish(self, document: dict[str, Any]) -> None:
-        """Publica e guarda uma cópia enxuta no histórico (o bônus dos squads
-        confere a Ciência que valia na hora da partida)."""
+        """Publica (os dois formatos juntos, num lote) e guarda uma cópia enxuta no
+        histórico: o bônus dos squads confere a Ciência que valia na hora da partida."""
         from datetime import timedelta
 
         from google.cloud.firestore_v1.base_query import FieldFilter
 
-        await self._db.collection(PUBLISHED).document("current").set(document)
-        at = document["updatedAt"]
-        await self._db.collection(HISTORY).document(f"{at:%Y%m%dT%H%M}").set(history_entry(document))
+        builds, at = document["builds"], document["updatedAt"]
+        published = self._db.collection(PUBLISHED)
+        batch = self._db.batch()
+        batch.set(published.document("all"), {**document, "builds": _encode(builds)})
+        batch.set(published.document("current"), {**document, "builds": builds[:CURRENT_SCIENCES]})
+        batch.set(self._db.collection(HISTORY).document(f"{at:%Y%m%dT%H%M}"), history_entry(document))
+        await batch.commit()
         old = self._db.collection(HISTORY).where(
             filter=FieldFilter("publishedAt", "<", at - timedelta(days=HISTORY_DAYS)),
         )

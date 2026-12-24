@@ -4,7 +4,9 @@ por dia para o projeto inteiro). Usa o Firestore falso, que cobra como o real.""
 import asyncio
 import copy
 import functools
+import json
 import random
+import zlib
 from collections import Counter
 from datetime import timedelta
 from typing import Any
@@ -13,7 +15,8 @@ from app.science.aggregate import Aggregator, BuildStats, ChampionStats
 from app.science.packing import pack
 from app.science.patch_diff import PatchChanges
 from app.science.riot import PLATFORMS
-from app.science.store import CHUNKS, STATS, FirestoreScienceStore, chunk_packs
+from app.science.scoring import MAX_SCIENCES
+from app.science.store import CHUNKS, CURRENT_SCIENCES, STATS, FirestoreScienceStore, chunk_packs
 from fake_firestore import FakeFirestore
 from fake_science_store import InMemoryScienceStore
 from test_science import MALPHITE, NOW, PAGE, SKILLS, ap_mid, baseline, collect
@@ -184,6 +187,8 @@ def test_formato_antigo_e_convertido_e_publica_o_mesmo() -> None:
     collect(FirestoreScienceStore(db))  # type: ignore[arg-type]
 
     assert db.docs["sciences/current"] == memory.published
+    full = db.docs["sciences/all"]
+    assert {**full, "builds": json.loads(zlib.decompress(full["builds"]))} == memory.published
     assert f"{STATS}/16.23" in db.docs and f"{STATS}/16.22" in db.docs
     db.reads = 0
     again = collect(FirestoreScienceStore(db))  # type: ignore[arg-type]
@@ -203,6 +208,44 @@ def test_formato_de_uma_build_por_documento_tambem_converte() -> None:
     [build] = asyncio.run(FirestoreScienceStore(db).list_builds(["16.23"]))
 
     assert build == ap_mid(4, 3)
+
+
+def test_publicacao_cheia_cabe_nos_documentos() -> None:
+    """500 Ciências completas: todas em sciences/all e as melhores em sciences/current."""
+    memory = InMemoryScienceStore()
+    memory.champions["16.23_54"] = baseline()
+    memory.builds["seed"] = ap_mid(12, 9)
+    collect(memory)
+    assert memory.published is not None
+    [build] = memory.published["builds"]
+    rnd = random.Random(0)
+
+    def piece() -> dict[str, Any]:
+        n = rnd.randrange(1000, 9000)
+        return {"id": n, "name": f"Item de nome comprido {n}", "count": 1, "games": rnd.randrange(99),
+                "iconUrl": f"https://ddragon.leagueoflegends.com/cdn/16.23.1/img/item/{n}.png"}
+
+    def loadout() -> dict[str, Any]:
+        return {"games": 9, "unusual": False,
+                "options": [{"items": [piece(), piece()], "games": rnd.randrange(99), "wins": 3} for _ in range(3)]}
+
+    builds = [
+        build | {"id": str(n), "title": f"Campeão {n} AP no Mid", "items": [piece() for _ in range(3)],
+                 "nextItems": [{"games": 9, "options": [piece() for _ in range(3)]} for _ in range(3)],
+                 "spells": loadout(), "starters": loadout(), "winRate": rnd.random()}
+        for n in range(MAX_SCIENCES)
+    ]
+    db = FakeFirestore()
+    asyncio.run(FirestoreScienceStore(db).publish({"patch": "16.23", "updatedAt": NOW, "builds": builds}))
+
+    limit = 1_048_576
+    full, current = db.docs["sciences/all"], db.docs["sciences/current"]
+    assert json.loads(zlib.decompress(full["builds"])) == builds and len(full["builds"]) < limit / 2
+    assert current["builds"] == builds[:CURRENT_SCIENCES]
+    assert len(json.dumps(current["builds"], ensure_ascii=False).encode()) < limit * 0.9
+    [history] = [d for p, d in db.docs.items() if p.startswith("scienceHistory/")]
+    assert len(history["builds"]) == MAX_SCIENCES  # o bônus vale para todas
+    assert len(json.dumps(history["builds"], ensure_ascii=False).encode()) < limit / 2
 
 
 def test_historico_antigo_e_podado_ao_publicar() -> None:
