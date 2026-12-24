@@ -135,6 +135,20 @@ void main() {
     expect(state.titleOf('c', day), isNull); // vencido
   });
 
+  test('a única dupla do squad só é de ouro se ganhar', () {
+    const losing = SquadLife(
+      duos: [DuoStat(a: 'a', b: 'b', games: 3, wins: 1)],
+    );
+    expect(losing.goldenDuo, isNull);
+    expect(losing.cursedDuo, losing.duos.single);
+
+    const winning = SquadLife(
+      duos: [DuoStat(a: 'a', b: 'b', games: 4, wins: 2)],
+    );
+    expect(winning.goldenDuo, winning.duos.single);
+    expect(winning.cursedDuo, isNull);
+  });
+
   test('feed: mais novo primeiro, reações e comentários', () async {
     await life('feed').set({
       'events': {

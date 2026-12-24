@@ -222,7 +222,7 @@ class DuosSection extends StatelessWidget {
                         title: Text('Dupla de ouro: ${_pair(golden)}'),
                         subtitle: Text(_record(golden)),
                       ),
-                    if (cursed != null && cursed != golden)
+                    if (cursed != null)
                       ListTile(
                         leading: const Icon(
                           Icons.heart_broken,
@@ -231,7 +231,10 @@ class DuosSection extends StatelessWidget {
                         title: Text('Dupla maldita: ${_pair(cursed)}'),
                         subtitle: Text(_record(cursed)),
                       ),
-                    for (final duo in life.duos.take(10))
+                    for (final duo
+                        in life.duos
+                            .where((d) => d != golden && d != cursed)
+                            .take(10))
                       ListTile(
                         dense: true,
                         title: Text(_pair(duo)),

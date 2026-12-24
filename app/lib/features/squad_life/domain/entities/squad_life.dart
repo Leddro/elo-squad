@@ -45,21 +45,20 @@ abstract class SquadLife with _$SquadLife {
     return title != null && title.until.isAfter(now) ? title : null;
   }
 
-  /// Melhor dupla (3+ partidas juntos): maior taxa de vitória.
-  DuoStat? get goldenDuo => _pick(best: true);
+  /// Melhor dupla (3+ partidas juntos): a maior taxa de vitória, de 50% para
+  /// cima. Ser a única dupla do squad não basta.
+  DuoStat? get goldenDuo =>
+      _byWinRate.where((d) => d.winRate >= 0.5).lastOrNull;
 
-  /// Pior dupla (3+ partidas juntos): menor taxa de vitória.
-  DuoStat? get cursedDuo => _pick(best: false);
+  /// Pior dupla (3+ partidas juntos): a menor taxa, abaixo de 50%.
+  DuoStat? get cursedDuo =>
+      _byWinRate.where((d) => d.winRate < 0.5).firstOrNull;
 
-  DuoStat? _pick({required bool best}) {
-    final eligible = duos.where((d) => d.games >= 3).toList()
-      ..sort((a, b) {
+  List<DuoStat> get _byWinRate =>
+      duos.where((d) => d.games >= 3).toList()..sort((a, b) {
         final byRate = a.winRate.compareTo(b.winRate);
         return byRate != 0 ? byRate : a.games.compareTo(b.games);
       });
-    if (eligible.length < (best ? 1 : 2)) return null;
-    return best ? eligible.last : eligible.first;
-  }
 }
 
 @freezed

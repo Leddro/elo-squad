@@ -12,6 +12,10 @@ String formatThousands(int value) {
   return buffer.toString();
 }
 
+/// (1, 'vitória', 'vitórias') → "1 vitória"; com 3, "3 vitórias".
+String plural(int count, String one, String many) =>
+    '$count ${count == 1 ? one : many}';
+
 /// 0.533 → "53%". Sem partidas → "—".
 String formatWinRate(double? winRate) =>
     winRate == null ? '—' : '${(winRate * 100).round()}%';
