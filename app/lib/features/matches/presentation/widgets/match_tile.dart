@@ -7,9 +7,12 @@ import '../match_formatters.dart';
 
 /// Uma partida do histórico. Widget "burro": recebe a entidade e só exibe.
 class MatchTile extends StatelessWidget {
-  const MatchTile({super.key, required this.match});
+  const MatchTile({super.key, required this.match, this.onTap});
 
   final MatchSummary match;
+
+  /// Abre o placar; null na própria tela da partida.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -18,63 +21,66 @@ class MatchTile extends StatelessWidget {
 
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: DecoratedBox(
-        // A faixa colorida à esquerda: azul vitória, vermelho derrota.
-        decoration: BoxDecoration(
-          border: Border(left: BorderSide(color: color, width: 4)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              NetworkAvatar(
-                url: match.championIconUrl,
-                size: 44,
-                fallbackIcon: Icons.shield,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: matchTitle(match),
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.bold,
+      child: InkWell(
+        onTap: onTap,
+        child: DecoratedBox(
+          // A faixa colorida à esquerda: azul vitória, vermelho derrota.
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: color, width: 4)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                NetworkAvatar(
+                  url: match.championIconUrl,
+                  size: 44,
+                  fallbackIcon: Icons.shield,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: matchTitle(match),
+                              style: TextStyle(
+                                color: color,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
-                          TextSpan(text: ' · ${queueLabel(match.queue)}'),
-                        ],
+                            TextSpan(text: ' · ${queueLabel(match.queue)}'),
+                          ],
+                        ),
+                        style: text.bodyMedium,
                       ),
-                      style: text.bodyMedium,
-                    ),
+                      Text(
+                        '${kdaLine(match)} · KDA ${formatKda(match.kda)} · '
+                        '${match.cs} CS',
+                        style: text.bodySmall,
+                      ),
+                      const SizedBox(height: 6),
+                      MatchItemsRow(items: match.items, trinket: match.trinket),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
                     Text(
-                      '${kdaLine(match)} · KDA ${formatKda(match.kda)} · '
-                      '${match.cs} CS',
+                      formatTimeAgo(match.playedAt, now: DateTime.now()),
                       style: text.bodySmall,
                     ),
-                    const SizedBox(height: 6),
-                    _ItemsRow(match: match),
+                    Text(formatDuration(match.duration), style: text.bodySmall),
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    formatTimeAgo(match.playedAt, now: DateTime.now()),
-                    style: text.bodySmall,
-                  ),
-                  Text(formatDuration(match.duration), style: text.bodySmall),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -90,19 +96,20 @@ Color resultColor(MatchResult result, ColorScheme scheme) => switch (result) {
 };
 
 /// Os 6 espaços do inventário + o trinket, na ordem do jogo.
-class _ItemsRow extends StatelessWidget {
-  const _ItemsRow({required this.match});
+class MatchItemsRow extends StatelessWidget {
+  const MatchItemsRow({super.key, required this.items, required this.trinket});
 
-  final MatchSummary match;
+  final List<Item?> items;
+  final Item? trinket;
 
   @override
   Widget build(BuildContext context) => Wrap(
     spacing: 3,
     runSpacing: 3,
     children: [
-      for (final item in match.items) _ItemIcon(item: item),
+      for (final item in items) _ItemIcon(item: item),
       const SizedBox(width: 4),
-      _ItemIcon(item: match.trinket, round: true),
+      _ItemIcon(item: trinket, round: true),
     ],
   );
 }

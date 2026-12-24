@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/auth/data/auth_providers.dart';
 import '../../features/auth/domain/entities/app_user.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
+import '../../features/matches/presentation/pages/match_detail_page.dart';
 import '../../features/sciences/presentation/pages/science_detail_page.dart';
 import '../../features/sciences/presentation/pages/sciences_page.dart';
 import '../../features/squad_life/presentation/pages/wrapped_page.dart';
@@ -22,6 +23,7 @@ abstract final class Routes {
   static const login = 'login';
   static const home = 'home';
   static const profile = 'profile';
+  static const match = 'match';
   static const sciences = 'sciences';
   static const science = 'science';
   static const squads = 'squads';
@@ -82,6 +84,15 @@ final routerProvider = Provider<GoRouter>((ref) {
             state.pathParameters['gameName']!,
             state.pathParameters['tagLine']!,
           ),
+        ),
+      ),
+      GoRoute(
+        path: '/matches/:puuid/:matchId',
+        name: Routes.match,
+        parentNavigatorKey: _rootKey,
+        builder: (_, state) => MatchDetailPage(
+          puuid: state.pathParameters['puuid']!,
+          matchId: state.pathParameters['matchId']!,
         ),
       ),
       GoRoute(

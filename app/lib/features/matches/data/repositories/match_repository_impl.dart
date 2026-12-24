@@ -1,5 +1,6 @@
 import '../../../../core/error/failure.dart';
 import '../../../../core/error/guard_failures.dart';
+import '../../domain/entities/match_detail.dart';
 import '../../domain/entities/match_history.dart';
 import '../../domain/repositories/match_repository.dart';
 import '../datasources/match_remote_data_source.dart';
@@ -48,6 +49,11 @@ final class MatchRepositoryImpl implements MatchRepository {
       for (final dto in page.matches) dto.toEntity(),
     ], reachedEnd: page.nextStart == null);
   });
+
+  @override
+  Future<MatchDetail> detail(String puuid, String matchId) => guardFailures(
+    () async => (await _remote.fetchDetail(puuid, matchId)).toEntity(),
+  );
 
   /// Fim da fila de escritas: cada operação nova espera a anterior acabar.
   Future<void> _queue = Future.value();

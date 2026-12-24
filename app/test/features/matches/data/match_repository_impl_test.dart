@@ -7,6 +7,9 @@ import 'package:elo_squad/core/error/failure.dart';
 import 'package:elo_squad/features/matches/data/datasources/match_remote_data_source.dart';
 import 'package:elo_squad/features/matches/data/local/match_local_data_source.dart';
 import 'package:elo_squad/features/matches/data/repositories/match_repository_impl.dart';
+import 'package:elo_squad/features/matches/domain/entities/match_summary.dart';
+import 'package:elo_squad/features/sciences/domain/entities/science.dart'
+    show ScienceRole;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../helpers/fake_http.dart';
@@ -146,6 +149,59 @@ void main() {
     // start=6, gravando a página depois de um buraco.
     expect(adapter.requests.last.uri.queryParameters['start'], '3');
     expect((await repository.watchHistory(fulano).first).matches, hasLength(6));
+  });
+
+  test('placar da partida, direto do proxy', () async {
+    Map<String, dynamic> player(String? name, String role, {bool me = false}) =>
+        {
+          'riotId': name == null ? null : {'gameName': name, 'tagLine': 'BR1'},
+          'isMe': me,
+          'championName': 'Wukong',
+          'championIconUrl': null,
+          'role': role,
+          'level': 16,
+          'kills': 8,
+          'deaths': 2,
+          'assists': 11,
+          'cs': 187,
+          'gold': 12300,
+          'damage': 24000,
+          'items': [
+            {'itemId': 3078, 'iconUrl': null},
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+          'trinket': null,
+        };
+    Map<String, dynamic> team(String result, List<Object> players) => {
+      'result': result,
+      'placement': null,
+      'kills': 8,
+      'gold': 12300,
+      'players': players,
+    };
+    adapter.respond = (_) => jsonResponse({
+      'matchId': 'BR1_1',
+      'teams': [
+        team('WIN', [player('Fulano', 'JUNGLE', me: true)]),
+        team('LOSS', [player(null, '')]),
+      ],
+    });
+
+    final detail = await repository.detail(fulano, 'BR1_1');
+
+    expect(adapter.requests.single.uri.path, '/matches/puuid-fulano/BR1_1');
+    final [mine, other] = detail.teams;
+    expect((mine.result, other.result), (MatchResult.win, MatchResult.loss));
+    expect(mine.players.single.isMe, isTrue);
+    expect(mine.players.single.role, ScienceRole.jungle);
+    expect(mine.players.single.items, hasLength(6));
+    expect(other.players.single.riotId, isNull);
+    expect(other.players.single.role, isNull); // modo sem rotas
+    expect(detail.topDamage, 24000);
   });
 
   test('JSON fora do contrato → UnexpectedFailure, e nada é gravado', () async {

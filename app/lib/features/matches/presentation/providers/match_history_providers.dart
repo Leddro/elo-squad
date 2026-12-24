@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/match_data_providers.dart';
+import '../../domain/entities/match_detail.dart';
 import '../../domain/entities/match_history.dart';
 
 // Um provider para cada pergunta que a tela faz:
@@ -58,6 +59,14 @@ final matchRefreshProvider = FutureProvider.autoDispose.family<void, String>(
   (ref, puuid) => ref.watch(matchRepositoryProvider).refresh(puuid),
   retry: (_, _) => null, // 429 não melhora tentando de novo sozinho
 );
+
+/// O placar de uma partida, buscado ao abrir a tela dela.
+final matchDetailProvider = FutureProvider.autoDispose
+    .family<MatchDetail, ({String puuid, String matchId})>(
+      (ref, key) =>
+          ref.watch(matchRepositoryProvider).detail(key.puuid, key.matchId),
+      retry: (_, _) => null,
+    );
 
 /// O carregamento da próxima página (rolagem infinita).
 ///

@@ -1,3 +1,4 @@
+import '../entities/match_detail.dart';
 import '../entities/match_history.dart';
 
 /// Contrato do histórico de partidas, no padrão FONTE ÚNICA DA VERDADE
@@ -28,4 +29,10 @@ abstract interface class MatchRepository {
   ///
   /// Lança SOMENTE `Failure` (`core/error`).
   Future<void> loadMore(String puuid);
+
+  /// O placar da partida, com todos os jogadores. Vem direto do proxy, sem
+  /// passar pelo banco: só interessa a quem abriu a partida.
+  ///
+  /// Lança SOMENTE `Failure` (`core/error`).
+  Future<MatchDetail> detail(String puuid, String matchId);
 }

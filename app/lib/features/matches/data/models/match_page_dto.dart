@@ -47,7 +47,7 @@ abstract class MatchSummaryDto with _$MatchSummaryDto {
   MatchSummary toEntity() => MatchSummary(
     matchId: matchId,
     queue: _queueFrom(queue),
-    result: _resultFrom(result),
+    result: matchResultFrom(result),
     placement: placement,
     championId: championId,
     championName: championName,
@@ -92,7 +92,7 @@ QueueType _queueFrom(String value) => switch (value) {
 
 /// Aqui NÃO há tolerância: um resultado desconhecido não pode ser exibido
 /// como vitória nem derrota, então é um erro (vira UnexpectedFailure).
-MatchResult _resultFrom(String value) => switch (value) {
+MatchResult matchResultFrom(String value) => switch (value) {
   'WIN' => MatchResult.win,
   'LOSS' => MatchResult.loss,
   'REMAKE' => MatchResult.remake,
