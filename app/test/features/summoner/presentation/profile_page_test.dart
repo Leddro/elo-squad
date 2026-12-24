@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:elo_squad/core/error/failure.dart';
+import 'package:elo_squad/core/presentation/widgets/hextech_decor.dart';
 import 'package:elo_squad/features/matches/data/match_data_providers.dart';
 import 'package:elo_squad/features/summoner/data/summoner_data_providers.dart';
 import 'package:elo_squad/features/summoner/domain/entities/profile_result.dart';
@@ -54,6 +55,7 @@ void main() {
     await tester.pump();
 
     expect(find.bySemanticsLabel('Carregando perfil'), findsOneWidget);
+    expect(find.byType(HextechBackdrop), findsOneWidget);
   });
 
   testWidgets('sucesso: mostra elo, PDL e maestrias', (tester) async {
