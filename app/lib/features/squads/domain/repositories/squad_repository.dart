@@ -21,6 +21,10 @@ abstract interface class SquadRepository {
   /// anterior até a primeira atualização do novo). null = ainda não há.
   Stream<SquadRanking?> watchLatestRanking(String squadId);
 
+  /// Pede ao proxy o elo, o ranking e o feed de agora. O resultado chega pelos
+  /// Streams; se a última atualização for recente, nada muda.
+  Future<void> refreshRanking(String squadId);
+
   /// Valida o Riot ID na Riot e vincula à conta. Devolve a grafia oficial.
   Future<RiotId> linkRiotId(RiotId riotId);
 

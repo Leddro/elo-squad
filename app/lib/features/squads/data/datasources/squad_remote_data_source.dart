@@ -31,6 +31,9 @@ final class SquadRemoteDataSource {
     return SquadRefDto.fromJson(response.data!);
   }
 
+  Future<void> refreshRanking(String squadId) =>
+      _dio.post<void>('/squads/${Uri.encodeComponent(squadId)}/refresh');
+
   Future<void> leaveSquad(String squadId) =>
       _dio.post<void>('/squads/${Uri.encodeComponent(squadId)}/leave');
 

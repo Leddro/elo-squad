@@ -37,3 +37,12 @@ final latestRankingProvider = StreamProvider.autoDispose
           ref.watch(squadRepositoryProvider).watchLatestRanking(squadId),
       retry: (_, _) => null,
     );
+
+/// Atualiza o ranking de um squad enquanto ele está aberto na tela: a tarefa
+/// agendada do proxy roda poucas vezes por dia, e o elo ficava para trás do
+/// perfil. Observar já dispara; a tela muda pelo [latestRankingProvider], e
+/// uma falha só deixa o "atualizado há X" como estava.
+final squadRefreshProvider = FutureProvider.autoDispose.family<void, String>(
+  (ref, squadId) => ref.watch(squadRepositoryProvider).refreshRanking(squadId),
+  retry: (_, _) => null,
+);

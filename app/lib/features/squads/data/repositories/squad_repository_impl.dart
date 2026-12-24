@@ -58,6 +58,10 @@ final class SquadRepositoryImpl implements SquadRepository {
       guardFailures(() async => (await _remote.joinSquad(inviteCode)).id);
 
   @override
+  Future<void> refreshRanking(String squadId) =>
+      guardFailures(() => _remote.refreshRanking(squadId));
+
+  @override
   Future<void> leaveSquad(String squadId) =>
       guardFailures(() => _remote.leaveSquad(squadId));
 

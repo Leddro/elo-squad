@@ -49,7 +49,7 @@ class _Empty extends StatelessWidget {
       child: Text(
         'Nada por aqui ainda.\n\nSequências, pentakills, quem subiu de elo, '
         'duplas que jogaram juntas, duelos e apostas aparecem aqui. O feed é '
-        'atualizado a cada hora.',
+        'atualizado ao abrir o squad.',
         textAlign: TextAlign.center,
       ),
     ),
