@@ -17,13 +17,14 @@ import argparse
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 import httpx
 
-from app.science.collect import StaticData
+from app.ddragon import champion_icon_url, item_icon_url
+from app.science.collect import StaticData, science_id
 from app.science.extract import RANKED_SOLO, BuildSample, extract_build
 from app.science.items import ItemCatalog
 from app.errors import UpstreamError
@@ -48,6 +49,20 @@ class ScienceRef:
     title: str
     tier: str
     items: tuple[int, ...]  # os primeiros (até 3), na ordem
+
+
+@dataclass(frozen=True, slots=True)
+class Images:
+    """O que falta para montar as URLs das imagens (Data Dragon)."""
+    version: str | None = None
+    champions: dict[int, str] = field(default_factory=dict)  # championId → arquivo
+
+    def champion(self, champion_id: int) -> str | None:
+        image = self.champions.get(champion_id)
+        return champion_icon_url(self.version, image) if self.version and image else None
+
+    def item(self, item_id: int) -> str | None:
+        return item_icon_url(self.version, item_id) if self.version else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +125,21 @@ def game_summary(info: dict[str, Any], player: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def played_build(sample: BuildSample, sci: ScienceRef, catalog: ItemCatalog, images: Images) -> dict[str, Any]:
+    """O que o app mostra da vitória: o campeão e os itens que o jogador comprou."""
+
+    def item(item_id: int) -> dict[str, Any]:
+        it = catalog.get(item_id)
+        return {"id": item_id, "name": it.name if it else str(item_id), "iconUrl": images.item(item_id)}
+
+    return {
+        "scienceId": science_id(sci.champion_id, sci.role, sci.items) if len(sci.items) >= 2 else None,
+        "championIconUrl": images.champion(sci.champion_id),
+        "items": [item(i) for i in sample.items],
+        "boots": item(sample.boots) if sample.boots else None,
+    }
+
+
 class BonusStore(Protocol):
     async def active_targets(self, now: datetime) -> dict[str, datetime]:
         """PUUID → começo do período mais antigo em andamento entre os squads dele."""
@@ -125,6 +155,7 @@ class BonusStore(Protocol):
 async def check_player(
     riot: ScienceRiot, region: str, puuid: str, since: datetime,
     history: Callable[[datetime], Awaitable[list[Publication]]], catalog: ItemCatalog, known: set[str],
+    images: Images = Images(),
 ) -> dict[str, dict[str, Any]]:
     """Partidas novas do jogador → registro de cada uma (bônus 0 se não valeu).
     O histórico só é pedido quando há uma vitória para conferir. Da partida mais
@@ -145,14 +176,17 @@ async def check_player(
             # A linha do tempo (ordem dos itens) só para as vitórias.
             sample = extract_build(match, await riot.timeline(region, match_id), puuid, catalog)
             sci = matching_science(sample, played_at, await history(played_at)) if sample else None
-            if sci is not None:
+            if sample is not None and sci is not None:
                 record |= {"championName": sci.champion_name, "title": sci.title, "tier": sci.tier,
-                           "bonus": BONUS.get(sci.tier, 0)}
+                           "bonus": BONUS.get(sci.tier, 0), **played_build(sample, sci, catalog, images)}
         found[match_id] = record
     return found
 
 
-async def run(riot: ScienceRiot, store: BonusStore, catalog: ItemCatalog, region: str, now: datetime) -> int:
+async def run(
+    riot: ScienceRiot, store: BonusStore, catalog: ItemCatalog, region: str, now: datetime,
+    images: Images = Images(),
+) -> int:
     """Devolve quantas vitórias com Ciência foram achadas nesta rodada."""
     targets = await store.active_targets(now)
     if not targets:
@@ -172,7 +206,8 @@ async def run(riot: ScienceRiot, store: BonusStore, catalog: ItemCatalog, region
     wins = 0
     for puuid, since in targets.items():
         try:
-            found = await check_player(riot, region, puuid, since, history, catalog, await store.known_matches(puuid))
+            known = await store.known_matches(puuid)
+            found = await check_player(riot, region, puuid, since, history, catalog, known, images)
         except UpstreamError as e:
             logger.warning("Bônus: Riot indisponível para %s (%s)", puuid, e)
             continue
@@ -215,7 +250,8 @@ class FirestoreBonusStore:
         matches = (snap.to_dict() or {}).get("matches", {}) if snap.exists else {}
         # Registro antigo (só com o bônus, sem o resumo) conta como não lido: a
         # partida é baixada de novo e passa a valer para duplas, mural e liga.
-        return {k for k, v in matches.items() if "kills" in v}
+        # O mesmo para a vitória com Ciência guardada antes de os itens existirem.
+        return {k for k, v in matches.items() if "kills" in v and ("items" in v or not v.get("bonus"))}
 
     async def save_matches(self, puuid: str, matches: dict[str, dict[str, Any]], now: datetime) -> None:
         ref = self._db.collection(self.COLLECTION).document(puuid)
@@ -224,9 +260,11 @@ class FirestoreBonusStore:
             k: v for k, v in ((snap.to_dict() or {}).get("matches", {}) if snap.exists else {}).items()
             if v["playedAt"] >= now - KEEP
         }
-        # Bônus já dado não muda quando um registro antigo é lido de novo.
+        # Bônus já dado não muda quando um registro antigo é lido de novo. "items"
+        # fica sempre gravado: sem ele, a partida seria baixada em toda rodada.
         new = {
-            k: v | {f: kept[k][f] for f in BONUS_FIELDS if f in kept[k]} if kept.get(k, {}).get("bonus") else v
+            k: {"items": []} | v | {f: kept[k][f] for f in BONUS_FIELDS if f in kept[k]}
+            if kept.get(k, {}).get("bonus") else v
             for k, v in matches.items()
         }
         await ref.set({"matches": kept | new})
@@ -235,9 +273,11 @@ class FirestoreBonusStore:
 async def run_with(http: httpx.AsyncClient, settings: Any, db: Any) -> int:
     """Uma rodada com as dependências de verdade (proxy ou linha de comando)."""
     static = StaticData(http)
-    catalog = ItemCatalog.from_ddragon(await static.items((await static.versions())[0]))
+    version = (await static.versions())[0]
+    catalog = ItemCatalog.from_ddragon(await static.items(version))
+    images = Images(version, await static.champion_images(version))
     riot = ScienceRiot(http, settings.riot_api_key.get_secret_value())
-    wins = await run(riot, FirestoreBonusStore(db), catalog, settings.riot_region, datetime.now(UTC))
+    wins = await run(riot, FirestoreBonusStore(db), catalog, settings.riot_region, datetime.now(UTC), images)
     logger.info("Bônus: %d vitórias com Ciência · pedidos %d", wins, riot.calls)
     return wins
 

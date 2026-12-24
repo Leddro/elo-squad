@@ -4,8 +4,9 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.science.bonus import BONUS, FirestoreBonusStore, Publication, ScienceRef, matching_science, run
+from app.science.bonus import BONUS, FirestoreBonusStore, Images, Publication, ScienceRef, matching_science, run
 from app.science.extract import extract_build
+from app.social.games import science_wins_from_log
 from fake_firestore import FakeFirestore
 from test_science import AP_PURCHASES, CATALOG, MALPHITE, SKILLS, make_match, make_timeline, player
 
@@ -102,6 +103,46 @@ def test_rodada_grava_a_vitoria_com_bonus_e_ignora_as_conhecidas() -> None:
     assert riot.timelines == 1  # linha do tempo só da vitória
     # Só as publicações que podiam valer para a partida, não as do período inteiro.
     assert (store.history_reads, store.history_since) == (1, PLAYED - timedelta(hours=24))
+
+
+def test_vitoria_guarda_a_build_jogada_para_o_app() -> None:
+    timeline = make_timeline("eu", AP_PURCHASES, SKILLS)
+    match = make_match("BR1_win", [player("eu", MALPHITE, "MIDDLE", True, [])], start_ms=int(PLAYED.timestamp() * 1000))
+    store = FakeStore()
+
+    asyncio.run(run(
+        FakeRiot({"BR1_win": (match, timeline)}), store, CATALOG, "americas",  # type: ignore[arg-type]
+        PLAYED + timedelta(hours=1), Images("16.23.1", {MALPHITE: "Malphite"}),
+    ))
+
+    [win] = science_wins_from_log(store.saved)
+    assert win.science_id == f"{MALPHITE}_MIDDLE_3089_3157"  # o mesmo id da publicação
+    assert win.champion_icon_url == "https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/Malphite.png"
+    assert [i.id for i in win.items][:3] == [3089, 3157, 6653]
+    assert win.items[0].icon_url == "https://ddragon.leagueoflegends.com/cdn/16.23.1/img/item/3089.png"
+    assert win.boots is not None and win.boots.id == 3020
+
+
+def test_vitoria_antiga_sem_itens_e_lida_de_novo_uma_vez() -> None:
+    async def scenario() -> tuple[set[str], set[str], dict[str, Any]]:
+        db = FakeFirestore()
+        store = FirestoreBonusStore(db)
+        base = {"playedAt": PLAYED, "kills": 7, "championName": "Malphite"}
+        await db.collection("scienceBonus").document("eu").set({"matches": {
+            "BR1_win": base | {"matchId": "BR1_win", "bonus": 12, "title": "AP", "tier": "B"},
+            "BR1_loss": base | {"matchId": "BR1_loss", "bonus": 0},
+        }})
+        before = await store.known_matches("eu")
+        # Relida, mas a Ciência não foi achada de novo: vale o que já estava.
+        await store.save_matches("eu", {"BR1_win": base | {"matchId": "BR1_win", "bonus": 0}}, PLAYED)
+        snap = await db.collection("scienceBonus").document("eu").get()
+        return before, await store.known_matches("eu"), snap.to_dict()["matches"]["BR1_win"]
+
+    before, after, saved = asyncio.run(scenario())
+
+    assert before == {"BR1_loss"}
+    assert after == {"BR1_loss", "BR1_win"}
+    assert (saved["bonus"], saved["title"], saved["items"]) == (12, "AP", [])
 
 
 def test_varias_vitorias_leem_o_historico_uma_vez() -> None:
