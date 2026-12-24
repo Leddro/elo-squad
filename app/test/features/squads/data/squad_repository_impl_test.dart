@@ -117,6 +117,7 @@ void main() {
             },
             'lpDelta': 56,
             'games': 3,
+            'soloGames': 2,
             'bonus': 20,
             'points': 76,
             'scienceWins': [
@@ -153,6 +154,7 @@ void main() {
       expect(ranking.endsAt, DateTime.utc(2026, 11, 30, 3));
       expect(ranking.entries.single.lpDelta, 56);
       expect(ranking.entries.single.points, 76);
+      expect(ranking.entries.single.soloGames, 2);
       final win = ranking.entries.single.scienceWins.single;
       expect(win.tier, 'D');
       expect(win.scienceId, '54_MIDDLE_3089_3157');

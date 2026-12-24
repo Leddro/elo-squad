@@ -191,6 +191,7 @@ abstract class RankingEntryDto with _$RankingEntryDto {
     RankedEntryDto? current,
     int? lpDelta,
     required int games,
+    int? soloGames,
     @Default(0) int bonus,
     int? points,
     @Default([]) List<ScienceWinDto> scienceWins,
@@ -207,6 +208,7 @@ abstract class RankingEntryDto with _$RankingEntryDto {
     current: current?.toEntity(),
     lpDelta: lpDelta,
     games: games,
+    soloGames: soloGames,
     bonus: bonus,
     // Documento antigo (sem pontos): os pontos são o PDL.
     points: points ?? lpDelta,
