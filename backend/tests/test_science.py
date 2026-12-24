@@ -9,13 +9,14 @@ from typing import Any
 
 import httpx
 
+from app.errors import UpstreamError
 from app.science.aggregate import Aggregator, BuildStats, ChampionStats
 from app.science.collect import Progress, Report, StaticData, _harvest, harvest_order, is_monochamp, run
 from app.science.extract import champion_games, extract_build, match_bans, starters_key
 from app.science.items import ItemCatalog
 from app.science.packing import merge_builds, pack, unpack
 from app.science.patch_diff import PatchChanges, diff_champions, diff_items
-from app.science.riot import RateLimiter, ScienceRiot
+from app.science.riot import MAX_RETRIES, RateLimiter, ScienceRiot
 from app.science.scoring import (
     MAX_SCIENCES, ROLE_SLOTS, Loadout, Science, assign_tiers, is_strong, max_order, pick_sciences, wilson_lower_bound,
 )
@@ -362,11 +363,15 @@ def match_start(i: int) -> int:
     return int(NOW.timestamp()) - (5 - i) * 3600
 
 
-def riot_transport(key_ok: bool = True, empty_timeline: str | None = None) -> httpx.MockTransport:
+def riot_transport(
+    key_ok: bool = True, empty_timeline: str | None = None, timeout_on: str | None = None,
+) -> httpx.MockTransport:
     recent = int(NOW.timestamp() * 1000)
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if timeout_on and timeout_on in path:
+            raise httpx.ReadTimeout("", request=request)
         if "/velho/" in path:  # PUUID gerado por outra chave
             return httpx.Response(400)
         if not key_ok and "champion-mastery" in path:
@@ -407,9 +412,11 @@ async def no_sleep(_: float) -> None:
     return None
 
 
-def collect(store: InMemoryScienceStore, key_ok: bool = True, empty_timeline: str | None = None) -> Any:
+def collect(
+    store: InMemoryScienceStore, key_ok: bool = True, empty_timeline: str | None = None, timeout_on: str | None = None,
+) -> Any:
     async def scenario() -> Any:
-        async with httpx.AsyncClient(transport=riot_transport(key_ok, empty_timeline)) as http:
+        async with httpx.AsyncClient(transport=riot_transport(key_ok, empty_timeline, timeout_on)) as http:
             riot = ScienceRiot(http, "RGAPI-teste", sleep=no_sleep)
             return await run(riot, store, FakeStatic(), NOW, 60, platforms={"br1": "americas"})
 
@@ -478,6 +485,67 @@ def test_resposta_vazia_da_riot_pula_a_partida_e_segue() -> None:
     assert (report.matches, report.samples) == (5, 4)  # só a BR1_2 fica sem build
     assert len(report.errors) == 1 and "BR1_2" in report.errors[0]
     assert store.published is not None
+
+
+def test_falha_de_rede_ganha_novas_tentativas() -> None:
+    def ask(failures: int) -> tuple[Any, int]:
+        left = [failures]
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if left[0]:
+                left[0] -= 1
+                raise httpx.ReadTimeout("", request=request)
+            return httpx.Response(200, json=["BR1_1"])
+
+        async def scenario() -> tuple[Any, int]:
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+                riot = ScienceRiot(http, "RGAPI-teste", sleep=no_sleep)
+                try:
+                    return await riot.ranked_match_ids("americas", "eu", 0, 20), riot.calls
+                except UpstreamError as e:
+                    return e, riot.calls
+
+        return asyncio.run(scenario())
+
+    assert ask(failures=1) == (["BR1_1"], 2)
+    error, calls = ask(failures=99)
+    assert isinstance(error, UpstreamError) and "ReadTimeout" in str(error)
+    assert calls == MAX_RETRIES + 1  # desiste: não fica preso num pedido
+
+
+def test_jogador_que_falha_nao_derruba_a_coleta() -> None:
+    store = InMemoryScienceStore()
+
+    report = collect(store, timeout_on="/varios/ids")
+
+    assert (report.matches, report.samples) == (5, 5)  # as do outro jogador
+    assert len(report.errors) == 1
+    assert store.published is not None
+    assert set(store.progress["br1"]) == {"mono"}  # o que falhou é lido desde o começo na próxima
+
+
+def test_sem_o_ranque_usa_os_monochamps_salvos() -> None:
+    store = InMemoryScienceStore()
+    antiga = (NOW - timedelta(days=30), [Monochamp("mono", MALPHITE)])  # já era hora de refazer
+    store.monochamps["br1"] = antiga
+
+    report = collect(store, timeout_on="/lol/league/")
+
+    assert store.monochamps["br1"] == antiga
+    assert report.samples == 5
+
+
+def test_maestria_que_falha_deixa_a_lista_para_refazer() -> None:
+    store = InMemoryScienceStore()
+    report = collect(store, timeout_on="/by-puuid/varios/top")
+    assert store.monochamps["br1"] == (None, [Monochamp("mono", MALPHITE)])
+    assert report.samples == 5
+
+    # Quem já estava na lista continua nela.
+    store = InMemoryScienceStore()
+    store.monochamps["br1"] = (NOW - timedelta(days=30), [Monochamp("varios", JINX)])
+    collect(store, timeout_on="/by-puuid/varios/top")
+    assert store.monochamps["br1"] == (None, [Monochamp("mono", MALPHITE), Monochamp("varios", JINX)])
 
 
 def test_quem_esta_ha_mais_tempo_sem_ler_vem_primeiro() -> None:

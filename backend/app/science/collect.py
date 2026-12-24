@@ -13,7 +13,8 @@
    `sciences/all`.
 
 Para quando o tempo acaba ou a chave da Riot é recusada; nos dois casos,
-grava o que já coletou e publica.
+grava o que já coletou e publica. Um pedido que falha (rede, Riot fora do ar)
+custa só aquele jogador ou aquela partida, não a coleta.
 """
 
 import argparse
@@ -140,6 +141,10 @@ async def _ids_valid(riot: ScienceRiot, platform: str, players: list[Monochamp])
     except BadRequestError:
         logger.warning("%s: PUUIDs salvos são de outra chave; refazendo a lista", platform)
         return False
+    except KeyRejectedError:
+        raise
+    except UpstreamError as e:  # a falha não diz nada sobre a lista
+        logger.warning("%s: não deu para testar os PUUIDs salvos (%s)", platform, type(e).__name__)
     return True
 
 
@@ -149,9 +154,17 @@ async def _discover(
     updated, players = await store.get_monochamps(platform)
     if updated is not None and now - updated < MONOCHAMPS_MAX_AGE and players and await _ids_valid(riot, platform, players):
         return players
+    try:
+        apex = await riot.apex_puuids(platform)
+    except KeyRejectedError:
+        raise
+    except UpstreamError:
+        logger.warning("%s: sem o ranque da Riot; usando os %d monochamps salvos", platform, len(players))
+        return players
+    saved = {m.puuid: m for m in players}
     found: list[Monochamp] = []
     complete = True
-    for puuid in await riot.apex_puuids(platform):
+    for puuid in apex:
         if stop():
             complete = False
             break
@@ -159,9 +172,16 @@ async def _discover(
             masteries = await riot.top_masteries(platform, puuid)
         except NotFoundError:
             continue
+        except KeyRejectedError:
+            raise
+        except UpstreamError:
+            complete = False
+            if puuid in saved:  # sem resposta, vale o que já se sabia dele
+                found.append(saved[puuid])
+            continue
         if is_monochamp(masteries, now):
             found.append(Monochamp(puuid, masteries[0]["championId"]))
-    # Incompleta (acabou o tempo): grava sem data, para refazer na próxima.
+    # Incompleta (acabou o tempo ou faltou alguém): grava sem data, para refazer na próxima.
     await store.save_monochamps(platform, now if complete else None, found)
     logger.info("%s: %d monochamps%s", platform, len(found), "" if complete else " (parcial)")
     return found
@@ -212,6 +232,11 @@ async def _harvest(
             ids = await riot.ranked_match_ids(region, mono.puuid, start_time, MATCHES_PER_PLAYER)
         except (NotFoundError, BadRequestError):
             continue
+        except KeyRejectedError:
+            raise
+        except UpstreamError as e:
+            report.errors.append(str(e))
+            continue  # o "lido até" dele não anda: a próxima coleta lê tudo
         for match_id in reversed(ids):  # a Riot manda da mais nova para a mais antiga
             if stop():
                 report.out_of_time = True

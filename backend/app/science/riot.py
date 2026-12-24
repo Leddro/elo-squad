@@ -2,7 +2,9 @@
 
 O limite da chave vale POR ROTA (cada plataforma e cada região tem o seu):
 20 pedidos/s e 100 a cada 2 min. O RateLimiter espera antes de passar disso,
-e um 429 (excedeu mesmo assim) espera o Retry-After e tenta de novo.
+e um 429 (excedeu mesmo assim) espera o Retry-After e tenta de novo. Falha de
+rede e erro 5xx também ganham novas tentativas: numa coleta de milhares de
+pedidos, um ou outro sempre cai.
 """
 
 import asyncio
@@ -28,6 +30,7 @@ PLATFORMS: dict[str, str] = {
 }
 LIMITS = ((20, 1.0), (100, 120.0))  # (pedidos, janela em s) da chave de desenvolvimento
 MAX_RETRIES = 3
+RETRY_WAIT_S = 2.0  # depois de uma falha de rede ou de um 5xx
 
 
 class KeyRejectedError(UpstreamError):
@@ -120,6 +123,7 @@ class ScienceRiot:
 
     async def _get(self, route: str, path: str, params: dict[str, Any] | None = None) -> Any:
         limiter = self._limiters.setdefault(route, self._limiter_factory())
+        failure = "429"
         for _ in range(MAX_RETRIES + 1):
             await limiter.acquire()
             self.calls += 1
@@ -127,8 +131,10 @@ class ScienceRiot:
                 response = await self._http.get(
                     f"https://{route}.api.riotgames.com{path}", headers=self._headers, params=params,
                 )
-            except httpx.HTTPError as e:
-                raise UpstreamError(f"Falha de rede ao chamar a Riot: {e!r}") from e
+            except httpx.HTTPError as e:  # timeout, conexão que caiu...
+                failure = repr(e)
+                await self._sleep(RETRY_WAIT_S)
+                continue
             status = response.status_code
             if status == 429:
                 retry = float(response.headers.get("Retry-After", "5"))
@@ -143,7 +149,8 @@ class ScienceRiot:
             if status == 400:
                 raise BadRequestError(f"Riot respondeu 400 em {path}")
             if status >= 500:
-                await self._sleep(2)
+                failure = str(status)
+                await self._sleep(RETRY_WAIT_S)
                 continue
             if status >= 400:
                 raise UpstreamError(f"Riot respondeu {status} em {path}")
@@ -151,4 +158,4 @@ class ScienceRiot:
                 return response.json()
             except ValueError as e:  # já veio 200 com corpo vazio ou cortado
                 raise UpstreamError(f"Resposta inválida da Riot em {path}") from e
-        raise UpstreamError(f"Riot não respondeu após {MAX_RETRIES} tentativas: {path}")
+        raise UpstreamError(f"Riot não respondeu após {MAX_RETRIES + 1} tentativas ({failure}): {path}")
