@@ -757,7 +757,9 @@ class LifeService:
             champions.update({c.name: c.games for c in m.champions})
         in_range = {uid: [g for g in games if any(s <= g.played_at < e for s, e in ranges)]
                     for uid, games in all_games.items()}
-        duos = [d for d in stats.duo_stats(in_range) if d.games >= 3]
+        # Só é "melhor dupla" quem ganha pelo menos metade: a única dupla do
+        # squad não vira a melhor com 1 vitória em 3.
+        duos = [d for d in stats.duo_stats(in_range) if d.games >= 3 and d.wins * 2 >= d.games]
         best_duo = max(duos, key=lambda d: (d.wins / d.games, d.games)) if duos else None
         active = [m for m in members if m.games]
         squad_stats = WrappedSquad(

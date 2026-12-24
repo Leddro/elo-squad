@@ -434,3 +434,18 @@ def test_rota_ao_vivo_e_retrospectiva(client: TestClient, store: InMemoryStore, 
     year = client.get(f"/squads/s1/wrapped?period={now.year}").json()
     assert year["label"] == str(now.year) and year["squad"]["games"] == 2
     assert client.get("/squads/s1/wrapped?period=dezembro").json()["code"] == "NOT_ALLOWED"
+
+
+@pytest.mark.parametrize(("wins", "best"), [(1, None), (2, 2)])
+def test_melhor_dupla_da_retrospectiva_ganha_pelo_menos_metade(
+    client: TestClient, store: InMemoryStore, wins: int, best: int | None,
+) -> None:
+    store.squads["s1"] = squad_of("uid-1", "uid-2")
+    now = datetime.now(UTC)
+    for i in range(3):
+        for uid in ("uid-1", "uid-2"):
+            log(store, f"p-{uid}", rec(f"BR1_{i}", now - timedelta(minutes=50), win=i < wins))
+
+    squad = client.get(f"/squads/s1/wrapped?period={now.year}").json()["squad"]
+
+    assert (squad["bestDuo"] and squad["bestDuo"]["wins"]) == best

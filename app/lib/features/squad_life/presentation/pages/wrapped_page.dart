@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/presentation/failure_messages.dart';
+import '../../../../core/presentation/formatters.dart';
 import '../../../../core/presentation/share_image.dart';
 import '../../../../core/presentation/theme/brand_colors.dart';
 import '../../../../core/presentation/widgets/hextech_decor.dart';
@@ -217,7 +218,8 @@ class _IntroSlide extends StatelessWidget {
           _Big('${s.games}', 'partidas ranqueadas somando todo mundo'),
           _Big(
             formatPercent(s.wins / s.games),
-            '${s.wins} vitórias e ${s.games - s.wins} derrotas',
+            '${plural(s.wins, 'vitória', 'vitórias')} e '
+            '${plural(s.games - s.wins, 'derrota', 'derrotas')}',
           ),
           _Big(_hours(s.hours), 'horas de jogo'),
           const SizedBox(height: 8),
@@ -244,11 +246,15 @@ class _SquadSlide extends StatelessWidget {
         if (s.mvpUid case final mvp?)
           _Big(memberName(squad, mvp), 'MVP: mais pontos na liga'),
         if (s.topChampion case final champ?)
-          _Big(champ.name, 'campeão mais jogado (${champ.games} partidas)'),
+          _Big(
+            champ.name,
+            'campeão mais jogado (${plural(champ.games, 'partida', 'partidas')})',
+          ),
         if (duo != null)
           _Big(
             '${memberName(squad, duo.a)} + ${memberName(squad, duo.b)}',
-            'melhor dupla: ${duo.wins} vitórias em ${duo.games} partidas',
+            'melhor dupla: ${plural(duo.wins, 'vitória', 'vitórias')} em '
+                '${duo.games} partidas',
           ),
         _Big('${s.pentas}', s.pentas == 1 ? 'pentakill' : 'pentakills'),
       ],

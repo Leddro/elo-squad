@@ -288,7 +288,18 @@ void main() {
   ) async {
     final shared = <String>[];
     final squads =
-        FakeSquadRepository(account: linkedAccount, squads: [makeSquad()])
+        FakeSquadRepository(
+            account: linkedAccount,
+            squads: [
+              makeSquad(
+                members: [
+                  makeMember('uid-1'),
+                  makeMember('uid-2', name: 'Ciclano'),
+                  makeMember('uid-3', name: 'Beltrano'),
+                ],
+              ),
+            ],
+          )
           ..rankings['squad-1'] = ranking().copyWith(
             highlights: [
               Highlight(
@@ -321,7 +332,11 @@ void main() {
             LeagueStanding(uid: 'uid-2', points: 14, games: 5, wins: 4),
             LeagueStanding(uid: 'uid-1', points: 3, games: 2, wins: 1),
           ],
-          duos: const [DuoStat(a: 'uid-1', b: 'uid-2', games: 4, wins: 3)],
+          duos: const [
+            DuoStat(a: 'uid-1', b: 'uid-2', games: 4, wins: 3),
+            DuoStat(a: 'uid-1', b: 'uid-3', games: 3, wins: 1),
+            DuoStat(a: 'uid-2', b: 'uid-3', games: 2, wins: 2),
+          ],
           titles: {
             'uid-2': SquadTitle(
               text: 'Rei do farm',
@@ -348,6 +363,11 @@ void main() {
       find.text('Dupla de ouro: Fulano + Ciclano'),
       StatsTab,
     );
+    expect(find.text('Dupla maldita: Fulano + Beltrano'), findsOneWidget);
+    // As destacadas não aparecem de novo na lista.
+    expect(find.text('Fulano + Ciclano'), findsNothing);
+    expect(find.text('Fulano + Beltrano'), findsNothing);
+    expect(find.text('Ciclano + Beltrano'), findsOneWidget);
     await scrollTo(tester, find.text('Yasuo · 12/1/8 · 210 CS'), StatsTab);
 
     await tester.runAsync(() async {
