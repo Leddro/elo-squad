@@ -21,6 +21,7 @@ RankingEntry rankingEntry(
   String name, {
   int? delta,
   int games = 0,
+  int? soloGames,
   bool ranked = true,
   int bonus = 0,
 }) => RankingEntry(
@@ -39,6 +40,7 @@ RankingEntry rankingEntry(
       : null,
   lpDelta: delta,
   games: games,
+  soloGames: soloGames,
   bonus: bonus,
   points: delta == null ? null : delta + bonus,
   scienceWins: [
@@ -84,7 +86,14 @@ SquadRanking ranking({bool isFinal = false}) => SquadRanking(
   updatedAt: DateTime.now().subtract(const Duration(minutes: 20)),
   isFinal: isFinal,
   entries: [
-    rankingEntry('uid-2', 'Ciclano', delta: 56, games: 3, bonus: 20),
+    rankingEntry(
+      'uid-2',
+      'Ciclano',
+      delta: 56,
+      games: 3,
+      soloGames: 2,
+      bonus: 20,
+    ),
     rankingEntry('uid-1', 'Fulano', delta: -12, games: 1),
     rankingEntry('uid-3', 'Beltrano', ranked: false),
   ],
@@ -152,6 +161,10 @@ void main() {
     await pumpFrames(tester);
 
     expect(find.text('+56 pts'), findsOneWidget); // PDL
+    expect(
+      find.text('+76 pts no período · 2 Solo/Duo e 1 Flex'),
+      findsOneWidget,
+    );
     expect(find.text('Malphite AP no Mid'), findsOneWidget);
     // Com a hora: duas vitórias no mesmo dia não ficam iguais.
     final playedAt = DateTime.utc(2026, 11, 25, 15).toLocal();

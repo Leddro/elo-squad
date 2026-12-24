@@ -131,8 +131,11 @@ abstract class RankingEntry with _$RankingEntry {
     /// PDL ganho no período (null = sem ranque no começo ou agora).
     required int? lpDelta,
 
-    /// Partidas Solo/Duo no período.
+    /// Partidas ranqueadas no período: Solo/Duo e Flex.
     required int games,
+
+    /// Só as da Solo/Duo, que valem PDL (null em rankings antigos).
+    int? soloGames,
 
     /// Pontos extras das vitórias com Ciências.
     @Default(0) int bonus,

@@ -41,6 +41,14 @@ String medalsLabel(Squad squad, String uid) {
   ].join(' ');
 }
 
+/// "16 Solo/Duo e 1 Flex"; sem Flex (ou sem a divisão), só o total.
+String gamesByQueue(RankingEntry entry) => switch (entry.soloGames) {
+  null => plural(entry.games, 'partida', 'partidas'),
+  0 => '${entry.games} Flex',
+  final solo when solo == entry.games => '$solo Solo/Duo',
+  final solo => '$solo Solo/Duo e ${entry.games - solo} Flex',
+};
+
 String pointsLabel(int points) => '${points > 0 ? '+' : ''}$points pts';
 
 /// Ranking do período: PDL ganho na Solo/Duo + bônus das Ciências.
@@ -163,7 +171,7 @@ class _RankingRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final current = entry.current;
     final points = entry.points;
-    final games = entry.games == 1 ? '1 partida' : '${entry.games} partidas';
+    final games = plural(entry.games, 'partida', 'partidas');
 
     return ListTile(
       selected: isMe,
@@ -227,9 +235,12 @@ class _RankingRow extends StatelessWidget {
               leading: NetworkAvatar(url: entry.profileIconUrl, size: 40),
               title: Text(entry.riotId.toString(), style: text.titleMedium),
               subtitle: Text(
-                entry.points == null
-                    ? 'Sem ranque'
-                    : '${pointsLabel(entry.points!)} no período',
+                [
+                  entry.points == null
+                      ? 'Sem ranque'
+                      : '${pointsLabel(entry.points!)} no período',
+                  if (entry.games > 0) gamesByQueue(entry),
+                ].join(' · '),
               ),
             ),
             ListTile(

@@ -26,7 +26,7 @@ from app.notifier import Notifier
 from app.periods import custom_period, default_period, next_period, period_id, preset_period
 from app.ranking import absolute_lp, rank_step
 from app.riot_client import RiotClient
-from app.social.games import Game, science_wins_from_log
+from app.social.games import SOLO, Game, counted, science_wins_from_log
 from app.social.service import LifeService, period_extras
 from app.store import Store
 
@@ -61,11 +61,16 @@ def build_entries(
     current: dict[str, RankedEntry | None],
     wins: dict[str, list[ScienceWin]] | None = None,
     period: SquadPeriod | None = None,
+    games: dict[str, list[Game]] | None = None,
 ) -> list[RankingEntry]:
     """Monta e ORDENA o ranking: mais pontos primeiro; sem ranque por último.
 
     Vitória com Ciência só conta dentro do período e depois do retrato de
     quem entrou no meio dele.
+
+    `games`: as partidas do período por uid, de onde sai a contagem (a mesma do
+    desafio, do mural e das medalhas). Sem elas, vale a diferença de vitórias e
+    derrotas da Solo/Duo na Riot.
     """
     entries = []
     for uid in squad.member_uids:
@@ -75,18 +80,21 @@ def build_entries(
         start = snapshot.entry if snapshot else None
         both = now is not None and start is not None
         lp_delta = absolute_lp(now) - absolute_lp(start) if both else None  # type: ignore[arg-type]
-        counted = sorted(
+        played = counted((games or {}).get(uid, []))
+        league_games = (now.wins + now.losses) - (start.wins + start.losses) if both else 0  # type: ignore[union-attr]
+        valid_wins = sorted(
             (w for w in (wins or {}).get(member.puuid, [])
              if snapshot is not None and w.played_at >= snapshot.taken_at
              and (period is None or period.starts_at <= w.played_at < period.ends_at)),
             key=lambda w: w.played_at,
         )
-        bonus = sum(w.bonus for w in counted)
+        bonus = sum(w.bonus for w in valid_wins)
         entries.append(RankingEntry(
             uid=uid, display_name=member.display_name, riot_id=member.riot_id,
             profile_icon_url=member.profile_icon_url, current=now, lp_delta=lp_delta,
-            games=(now.wins + now.losses) - (start.wins + start.losses) if both else 0,  # type: ignore[union-attr]
-            bonus=bonus, points=lp_delta + bonus if lp_delta is not None else None, science_wins=counted,
+            games=len(played) or league_games,
+            solo_games=sum(1 for g in played if g.queue == SOLO) if played else None,
+            bonus=bonus, points=lp_delta + bonus if lp_delta is not None else None, science_wins=valid_wins,
         ))
     return sorted(entries, key=lambda e: (e.points is None, -(e.points or 0), e.riot_id.game_name.casefold()))
 
@@ -149,10 +157,13 @@ class RankingService:
             pid = period_id(period)
             starts = await self._starts(pid, squad, fetched, now)
             previous = await self._store.get_ranking(squad_id, pid)
+            in_period = self._in_period(squad, period, starts, games)
             ranking = WeeklyRanking(
                 period_id=pid, starts_at=period.starts_at, ends_at=period.ends_at, updated_at=now, final=False,
-                entries=build_entries(squad, starts, self._with_fallback(fetched, previous, squad), wins, period),
-                **self._extras(squad_id, pid, squad, period, starts, games, final=False),
+                entries=build_entries(
+                    squad, starts, self._with_fallback(fetched, previous, squad), wins, period, in_period,
+                ),
+                **self._extras(squad_id, pid, in_period, final=False),
             )
             await self._store.save_ranking(squad_id, ranking)
             await self._notify_promotions(squad_id, squad, previous, ranking)
@@ -167,20 +178,23 @@ class RankingService:
     def _by_uid(squad: Squad, games: dict[str, list[Game]]) -> dict[str, list[Game]]:
         return {uid: games.get(m.puuid, []) for uid, m in squad.members.items() if uid in squad.member_uids}
 
-    def _extras(
-        self, squad_id: str, pid: str, squad: Squad, period: SquadPeriod, starts: dict[str, RankSnapshot],
-        games: dict[str, list[Game]], final: bool,
-    ) -> dict[str, object]:
-        """Medalhas, mural e desafio: partidas do período, depois do retrato de
-        quem entrou no meio (a mesma regra das vitórias com Ciência)."""
-        if self._life is None:
-            return {}
+    def _in_period(
+        self, squad: Squad, period: SquadPeriod, starts: dict[str, RankSnapshot], games: dict[str, list[Game]],
+    ) -> dict[str, list[Game]]:
+        """As partidas do período por uid, depois do retrato de quem entrou no
+        meio (a mesma regra das vitórias com Ciência)."""
         in_period: dict[str, list[Game]] = {}
         for uid, member_games in self._by_uid(squad, games).items():
             snapshot = starts.get(squad.members[uid].puuid)
             since = max(period.starts_at, snapshot.taken_at) if snapshot else period.ends_at
             in_period[uid] = [g for g in member_games if since <= g.played_at < period.ends_at]
-        return period_extras(squad_id, pid, in_period, final)
+        return in_period
+
+    def _extras(
+        self, squad_id: str, pid: str, in_period: dict[str, list[Game]], final: bool,
+    ) -> dict[str, object]:
+        """Medalhas, mural e desafio do período."""
+        return period_extras(squad_id, pid, in_period, final) if self._life is not None else {}
 
     async def close_week(self) -> int:
         """Compatibilidade com a tarefa antiga: o fechamento agora é no refresh."""
@@ -220,10 +234,13 @@ class RankingService:
             return  # já fechado (e o pódio já dado)
         # Quem entrou sem retrato fica com delta 0 (o elo de agora).
         starts = await self._starts(pid, squad, fetched, now)
+        in_period = self._in_period(squad, period, starts, games)
         ranking = WeeklyRanking(
             period_id=pid, starts_at=period.starts_at, ends_at=period.ends_at, updated_at=now, final=True,
-            entries=build_entries(squad, starts, self._with_fallback(fetched, previous, squad), wins, period),
-            **self._extras(squad_id, pid, squad, period, starts, games, final=True),
+            entries=build_entries(
+                squad, starts, self._with_fallback(fetched, previous, squad), wins, period, in_period,
+            ),
+            **self._extras(squad_id, pid, in_period, final=True),
         )
         await self._store.save_ranking(squad_id, ranking)
         top = podium_of(ranking)

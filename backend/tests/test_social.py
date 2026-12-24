@@ -190,6 +190,26 @@ def test_job_preenche_ranking_liga_meta_duplas_e_carteiras(
 
 
 @pytest.mark.usefixtures("squad")
+def test_ranking_desafio_e_mural_contam_as_mesmas_partidas(
+    ranking_service: RankingService, store: InMemoryStore, riot: FakeRiot, moment: Moment,
+) -> None:
+    riot.league["p-a"] = league("GOLD", "II", 50, wins=10, losses=10)
+    run(ranking_service.refresh())
+    for i in range(3):
+        log(store, "p-a", rec(f"BR1_{i}", WEDNESDAY + timedelta(hours=i + 1), queue=440 if i == 0 else 420))
+    log(store, "p-a", rec("BR1_remake", WEDNESDAY + timedelta(hours=4), duration=200, remake=True))
+    riot.league["p-a"] = league("GOLD", "II", 90, wins=12, losses=10)  # a Riot só conta a Solo/Duo
+    moment.now = WEDNESDAY + timedelta(hours=5)
+    run(ranking_service.refresh())
+
+    ranking = store.rankings[("s1", "2026-W48")]
+    [a] = [e for e in ranking.entries if e.uid == "a"]
+    [highlight] = [h for h in ranking.highlights if h.uid == "a"]
+    assert (a.games, a.solo_games) == (3, 2)
+    assert highlight.games == 3
+
+
+@pytest.mark.usefixtures("squad")
 def test_primeira_rodada_nao_inunda_o_feed_com_o_que_ja_existia(
     ranking_service: RankingService, store: InMemoryStore, life_store: InMemoryLifeStore,
 ) -> None:

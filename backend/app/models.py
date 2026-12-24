@@ -270,7 +270,8 @@ class RankingEntry(CamelModel):
     profile_icon_url: str | None
     current: RankedEntry | None  # elo agora (None = sem ranque)
     lp_delta: int | None  # PDL ganho no período (None = sem ranque no começo ou agora)
-    games: int  # partidas ranqueadas Solo/Duo no período
+    games: int  # partidas ranqueadas (Solo/Duo e Flex) no período, como no desafio e no mural
+    solo_games: int | None = None  # só as da Solo/Duo, que valem PDL (None = sem o registro das partidas)
     bonus: int = 0  # pontos extras das Ciências
     points: int | None = None  # lp_delta + bonus (None = sem ranque)
     science_wins: list[ScienceWin] = Field(default_factory=list)
