@@ -22,6 +22,9 @@ class FakeSquadLifeRepository implements SquadLifeRepository {
   List<LiveGame> liveGames;
   Wrapped? wrappedResult;
 
+  /// Quando preenchido, `wrapped` falha com este erro.
+  Object? wrappedError;
+
   /// Cada ação, como texto (ex.: "react e1 fire"), na ordem.
   final actions = <String>[];
 
@@ -91,19 +94,21 @@ class FakeSquadLifeRepository implements SquadLifeRepository {
       actions.add('call ${mode.wire}');
 
   @override
-  Future<Wrapped> wrapped(String squadId, String period) async =>
-      wrappedResult ??
-      const Wrapped(
-        label: 'Dezembro de 2026',
-        squad: WrappedSquad(
-          games: 0,
-          wins: 0,
-          hours: 0,
-          pentas: 0,
-          topChampion: null,
-          bestDuo: null,
-          mvpUid: null,
-        ),
-        members: [],
-      );
+  Future<Wrapped> wrapped(String squadId, String period) async {
+    if (wrappedError case final error?) throw error;
+    return wrappedResult ??
+        const Wrapped(
+          label: 'Dezembro de 2026',
+          squad: WrappedSquad(
+            games: 0,
+            wins: 0,
+            hours: 0,
+            pentas: 0,
+            topChampion: null,
+            bestDuo: null,
+            mvpUid: null,
+          ),
+          members: [],
+        );
+  }
 }

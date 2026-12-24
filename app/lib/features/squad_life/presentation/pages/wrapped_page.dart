@@ -63,14 +63,41 @@ class _WrappedPageState extends ConsumerState<WrappedPage> {
       body: HextechBackdrop(
         child: switch ((squad, wrapped)) {
           (final squad?, AsyncValue(:final value?)) => _slides(squad, value),
-          (_, AsyncValue(:final error?)) => Center(
-            child: Text(shortFailureMessage(error)),
+          (_, AsyncValue(:final error?)) => _error(error),
+          _ => const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 16),
+                Text('Montando a retrospectiva…'),
+              ],
+            ),
           ),
-          _ => const Center(child: CircularProgressIndicator()),
         },
       ),
     );
   }
+
+  Widget _error(Object error) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(shortFailureMessage(error), textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () => ref.invalidate(
+              wrappedProvider((squadId: widget.squadId, period: widget.period)),
+            ),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Tentar de novo'),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _slides(Squad squad, Wrapped wrapped) {
     final members = wrapped.members.where((m) => m.games > 0).toList();
