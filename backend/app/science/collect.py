@@ -22,7 +22,7 @@ import logging
 import random
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -104,6 +104,11 @@ class StaticData:
 
     async def champions_full(self, version: str) -> dict[str, Any]:
         return (await self._json(f"/cdn/{version}/data/{LANGUAGE}/championFull.json"))["data"]
+
+    async def champion_images(self, version: str) -> dict[int, str]:
+        """championId → nome do arquivo da imagem (62 → "MonkeyKing")."""
+        data = (await self._json(f"/cdn/{version}/data/{LANGUAGE}/champion.json"))["data"]
+        return {int(c["key"]): c["id"] for c in data.values()}
 
     async def runes(self, version: str) -> list[dict[str, Any]]:
         return await self._json(f"/cdn/{version}/data/{LANGUAGE}/runesReforged.json")
@@ -244,6 +249,10 @@ def _patch(version: str) -> str:
     return ".".join(version.split(".")[:2])
 
 
+def science_id(champion_id: int, role: str, items: Sequence[int]) -> str:
+    return f"{champion_id}_{role}_{items[0]}_{items[1]}"
+
+
 async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int:
     versions = await static.versions()
     current, previous = versions[0], versions[1]
@@ -289,7 +298,7 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
         "builds": [
             {
                 # Id estável da build (sem o patch): a tela de detalhe do app abre por ele.
-                "id": f"{s.champion_id}_{s.role}_{s.items[0]}_{s.items[1]}",
+                "id": science_id(s.champion_id, s.role, s.items),
                 "championId": s.champion_id,
                 "championName": by_id[s.champion_id]["name"] if s.champion_id in by_id else "?",
                 "championIconUrl": (

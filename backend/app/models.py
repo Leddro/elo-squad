@@ -242,6 +242,12 @@ class SquadPeriodRequest(CamelModel):
     repeat: bool = True
 
 
+class BuildItem(CamelModel):
+    id: int
+    name: str
+    icon_url: str | None
+
+
 class ScienceWin(CamelModel):
     """Vitória com uma Ciência: vale pontos extras no ranking do squad."""
     match_id: str
@@ -250,6 +256,11 @@ class ScienceWin(CamelModel):
     title: str
     tier: str  # "S" a "D"
     bonus: int
+    # Campos novos (2026-12-24): vazios nos registros antigos.
+    science_id: str | None = None  # id da Ciência publicada: o app abre a build por ele
+    champion_icon_url: str | None = None
+    items: list[BuildItem] = Field(default_factory=list)  # comprados na partida, em ordem
+    boots: BuildItem | None = None
 
 
 class RankingEntry(CamelModel):
