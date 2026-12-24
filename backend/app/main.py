@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 import httpx
-from fastapi import HTTPException, Depends, FastAPI, Header, Query, Request, Response
+from fastapi import HTTPException, Depends, FastAPI, Header, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.auth import CurrentUser, FirebaseTokenVerifier, get_current_user
@@ -42,6 +42,7 @@ from app.models import (
     JoinSquadRequest,
     LinkRiotIdRequest,
     LinkRiotIdResponse,
+    MatchDetail,
     MatchPage,
     SquadIconRequest,
     SquadInfoRequest,
@@ -200,6 +201,14 @@ async def get_matches(
 ) -> MatchPage:
     # O PUUID vem do perfil (GET /summoner): o app já o tem, então pulamos o account-v1.
     return await services.matches.get_matches(puuid, start, count)
+
+
+@app.get("/matches/{puuid}/{match_id}", response_model=MatchDetail, responses=_ERROR_RESPONSES, dependencies=_AUTH)
+async def get_match(
+    puuid: str, match_id: Annotated[str, Path(pattern=r"^[A-Z0-9]+_\d+$")], services: ServicesDep,
+) -> MatchDetail:
+    """O placar com todos os jogadores, aberto ao tocar numa partida."""
+    return await services.matches.get_match(puuid, match_id)
 
 
 # ---------- Usuário e squads (fase 3) ----------
