@@ -7,6 +7,7 @@ import '../../../../core/presentation/formatters.dart';
 import '../../../../core/presentation/widgets/hextech_decor.dart';
 import '../../../../core/presentation/widgets/network_avatar.dart';
 import '../../../../core/router/app_router.dart';
+import '../../../sciences/presentation/providers/science_providers.dart';
 import '../../../summoner/presentation/formatters.dart';
 import '../../domain/entities/squad.dart';
 import '../../domain/entities/squad_ranking.dart';
@@ -113,6 +114,7 @@ class _RankingCard extends StatelessWidget {
           for (final (index, entry) in ranking.entries.indexed)
             _RankingRow(
               position: index + 1,
+              squadId: squad.id,
               entry: entry,
               medals: medalsLabel(squad, entry.uid),
               isMe: entry.uid == uid,
@@ -137,12 +139,14 @@ class _RankingCard extends StatelessWidget {
 class _RankingRow extends StatelessWidget {
   const _RankingRow({
     required this.position,
+    required this.squadId,
     required this.entry,
     required this.medals,
     required this.isMe,
   });
 
   final int position;
+  final String squadId;
   final RankingEntry entry;
   final String medals;
   final bool isMe;
@@ -234,13 +238,7 @@ class _RankingRow extends StatelessWidget {
               trailing: Text(pointsLabel(entry.bonus)),
             ),
             for (final win in entry.scienceWins)
-              ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.only(left: 72, right: 16),
-                title: Text(win.title),
-                subtitle: Text('Tier ${win.tier} · ${dayMonth(win.playedAt)}'),
-                trailing: Text('+${win.bonus}'),
-              ),
+              _ScienceWinTile(squadId: squadId, uid: entry.uid, win: win),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: OutlinedButton.icon(
@@ -263,6 +261,49 @@ class _RankingRow extends StatelessWidget {
       );
     },
   );
+}
+
+/// Uma vitória com Ciência: a foto do campeão e o atalho para a build. A
+/// ficha do jogador fica aberta por baixo, para ver uma build após a outra.
+class _ScienceWinTile extends ConsumerWidget {
+  const _ScienceWinTile({
+    required this.squadId,
+    required this.uid,
+    required this.win,
+  });
+
+  final String squadId;
+  final String uid;
+  final ScienceWin win;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // A lista de Ciências só é lida para achar a foto de um registro antigo.
+    final iconUrl =
+        win.championIconUrl ?? win.iconUrlIn(ref.watch(sciencesProvider).value);
+    return ListTile(
+      leading: NetworkAvatar(
+        url: iconUrl,
+        size: 40,
+        fallbackIcon: Icons.shield,
+      ),
+      title: Text(win.title),
+      subtitle: Text('Tier ${win.tier} · ${dayMonth(win.playedAt)}'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [Text('+${win.bonus}'), const Icon(Icons.chevron_right)],
+      ),
+      onTap: () => context.pushNamed(
+        Routes.scienceWin,
+        pathParameters: {
+          'squadId': squadId,
+          'uid': uid,
+          'matchId': win.matchId,
+        },
+      ),
+    );
+  }
 }
 
 /// Os pódios dos períodos encerrados, do mais recente ao mais antigo.

@@ -9,6 +9,7 @@ import '../../features/sciences/presentation/pages/science_detail_page.dart';
 import '../../features/sciences/presentation/pages/sciences_page.dart';
 import '../../features/squad_life/presentation/pages/wrapped_page.dart';
 import '../../features/squads/presentation/pages/link_riot_id_page.dart';
+import '../../features/squads/presentation/pages/science_win_page.dart';
 import '../../features/squads/presentation/pages/squad_detail_page.dart';
 import '../../features/squads/presentation/pages/squads_page.dart';
 import '../../features/summoner/domain/entities/riot_id.dart';
@@ -26,6 +27,7 @@ abstract final class Routes {
   static const squads = 'squads';
   static const squad = 'squad';
   static const wrapped = 'wrapped';
+  static const scienceWin = 'scienceWin';
   static const linkRiotId = 'linkRiotId';
 }
 
@@ -141,6 +143,17 @@ final routerProvider = Provider<GoRouter>((ref) {
                         builder: (_, state) => WrappedPage(
                           squadId: state.pathParameters['squadId']!,
                           period: state.pathParameters['period']!,
+                        ),
+                      ),
+                      // A build que um colega jogou, por cima da ficha dele.
+                      GoRoute(
+                        path: 'wins/:uid/:matchId',
+                        name: Routes.scienceWin,
+                        parentNavigatorKey: _rootKey,
+                        builder: (_, state) => ScienceWinPage(
+                          squadId: state.pathParameters['squadId']!,
+                          uid: state.pathParameters['uid']!,
+                          matchId: state.pathParameters['matchId']!,
                         ),
                       ),
                     ],

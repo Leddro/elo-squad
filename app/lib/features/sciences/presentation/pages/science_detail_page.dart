@@ -29,7 +29,7 @@ class ScienceDetailPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Build')),
       body: switch (board) {
-        AsyncValue(value: _?) when science != null => _BuildView(
+        AsyncValue(value: _?) when science != null => ScienceBuildView(
           science: science,
         ),
         AsyncValue(value: _?) || AsyncData() => const _Message(
@@ -42,16 +42,21 @@ class ScienceDetailPage extends ConsumerWidget {
   }
 }
 
-class _BuildView extends StatelessWidget {
-  const _BuildView({required this.science});
+/// O conteúdo da tela da build, também usado na vitória de um colega.
+class ScienceBuildView extends StatelessWidget {
+  const ScienceBuildView({super.key, required this.science, this.played});
 
   final ScienceBuild science;
+
+  /// O que alguém do squad fez numa partida com esta build (logo após o topo).
+  final Widget? played;
 
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
     children: [
       _Hero(science: science),
+      if (played case final played?) ...[const SizedBox(height: 12), played],
       if (science.spells != null || science.starters != null) ...[
         const SizedBox(height: 12),
         HextechPanel(

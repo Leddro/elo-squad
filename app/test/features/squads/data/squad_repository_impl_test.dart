@@ -127,6 +127,12 @@ void main() {
                 'title': 'Malphite AP no Mid',
                 'tier': 'D',
                 'bonus': 20,
+                'scienceId': '54_MIDDLE_3089_3157',
+                'championIconUrl': 'https://x/Malphite.png',
+                'items': [
+                  {'id': 3089, 'name': 'Capuz da Morte', 'iconUrl': null},
+                ],
+                'boots': null,
               },
             ],
           },
@@ -147,7 +153,11 @@ void main() {
       expect(ranking.endsAt, DateTime.utc(2026, 11, 30, 3));
       expect(ranking.entries.single.lpDelta, 56);
       expect(ranking.entries.single.points, 76);
-      expect(ranking.entries.single.scienceWins.single.tier, 'D');
+      final win = ranking.entries.single.scienceWins.single;
+      expect(win.tier, 'D');
+      expect(win.scienceId, '54_MIDDLE_3089_3157');
+      expect(win.championIconUrl, 'https://x/Malphite.png');
+      expect(win.items.single.name, 'Capuz da Morte');
       expect(ranking.entries.single.current!.lp, 10);
     });
 

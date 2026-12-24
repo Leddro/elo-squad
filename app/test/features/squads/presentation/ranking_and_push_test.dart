@@ -1,3 +1,5 @@
+import 'package:elo_squad/core/presentation/widgets/network_avatar.dart';
+import 'package:elo_squad/features/sciences/domain/entities/science.dart';
 import 'package:elo_squad/features/squads/domain/entities/squad.dart';
 import 'package:elo_squad/features/squads/domain/entities/squad_ranking.dart';
 import 'package:elo_squad/features/squads/presentation/pages/squad_detail_page.dart';
@@ -5,9 +7,11 @@ import 'package:elo_squad/features/summoner/domain/entities/ranked.dart';
 import 'package:elo_squad/features/summoner/domain/entities/riot_id.dart';
 import 'package:elo_squad/features/summoner/domain/entities/tier.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show ListTile;
 
 import '../../../helpers/fake_auth_repository.dart';
 import '../../../helpers/fake_push_service.dart';
+import '../../../helpers/fake_science_repository.dart';
 import '../../../helpers/fake_squad_repository.dart';
 import '../../../helpers/pump_app.dart';
 
@@ -49,6 +53,28 @@ RankingEntry rankingEntry(
   ],
 );
 
+ScienceItem item(int id, String name) =>
+    ScienceItem(id: id, name: name, iconUrl: null);
+
+SciencesBoard board(List<String> titles) => SciencesBoard(
+  patch: '16.24',
+  updatedAt: DateTime.utc(2026, 11, 25),
+  builds: [
+    for (final (i, title) in titles.indexed)
+      ScienceBuild(
+        id: 'id-$i',
+        title: title,
+        championName: 'Malphite',
+        championIconUrl: 'https://x/Malphite.png',
+        role: ScienceRole.middle,
+        items: [item(3089, 'Capuz da Morte'), item(3157, 'Zhonya')],
+        boots: null,
+        skills: 'QEW',
+        maxOrder: 'Q > E > W',
+      ),
+  ],
+);
+
 SquadRanking ranking({bool isFinal = false}) => SquadRanking(
   periodId: '2026-W48',
   // Meio-dia UTC: a mesma data em qualquer fuso do CI.
@@ -66,9 +92,10 @@ SquadRanking ranking({bool isFinal = false}) => SquadRanking(
 void main() {
   Future<void> openSquad(
     WidgetTester tester,
-    FakeSquadRepository squads,
-  ) async {
-    await pumpApp(tester, squads: squads);
+    FakeSquadRepository squads, {
+    FakeScienceRepository? sciences,
+  }) async {
+    await pumpApp(tester, squads: squads, sciences: sciences);
     await tester.tap(find.text('Squads'));
     await pumpFrames(tester);
     await tester.tap(find.text('Os Brabos'));
@@ -127,6 +154,102 @@ void main() {
     expect(find.text('Malphite AP no Mid'), findsOneWidget);
     expect(find.text('Tier D · 25/11'), findsOneWidget);
     expect(find.text('Ver perfil'), findsOneWidget);
+  });
+
+  group('tocar numa Ciência da ficha do colega', () {
+    Future<void> openWin(
+      WidgetTester tester, {
+      required SciencesBoard sciences,
+      String? scienceId,
+      List<ScienceItem> items = const [],
+    }) async {
+      final base = ranking();
+      final first = base.entries.first;
+      final squads =
+          FakeSquadRepository(account: linkedAccount, squads: [makeSquad()])
+            ..rankings['squad-1'] = base.copyWith(
+              entries: [
+                first.copyWith(
+                  scienceWins: [
+                    first.scienceWins.single.copyWith(
+                      scienceId: scienceId,
+                      championIconUrl: scienceId == null
+                          ? null
+                          : 'https://x/Malphite.png',
+                      items: items,
+                    ),
+                  ],
+                ),
+              ],
+            );
+      await openSquad(
+        tester,
+        squads,
+        sciences: FakeScienceRepository(board: sciences),
+      );
+      await tester.tap(find.text('+76 pts'));
+      await pumpFrames(tester);
+      // A foto: a da partida ou, no registro antigo, a da lista de Ciências.
+      final photo = tester.widget<NetworkAvatar>(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'Malphite AP no Mid'),
+          matching: find.byType(NetworkAvatar),
+        ),
+      );
+      expect(photo.url, 'https://x/Malphite.png');
+      await tester.tap(find.text('Malphite AP no Mid'));
+      await pumpFrames(tester);
+    }
+
+    testWidgets('mostra os itens da partida e a build; voltar cai na ficha', (
+      tester,
+    ) async {
+      await openWin(
+        tester,
+        // O título mudou desde a partida: quem manda é o id.
+        sciences: board(['Outra', 'Malphite Tanque no Mid']),
+        scienceId: 'id-1',
+        items: [
+          item(3089, 'Capuz da Morte'),
+          item(6653, 'Tormento de Liandry'),
+        ],
+      );
+
+      expect(find.text('Build de Ciclano'), findsOneWidget);
+      expect(find.text('NESTA PARTIDA'), findsOneWidget);
+      expect(find.text('Tormento de Liandry'), findsOneWidget);
+      expect(find.text('Malphite Tanque no Mid'), findsOneWidget);
+
+      await tester.pageBack();
+      await pumpFrames(tester);
+      expect(find.text('Ver perfil'), findsOneWidget);
+    });
+
+    testWidgets('registro antigo, sem id nem itens: acha pelo título', (
+      tester,
+    ) async {
+      await openWin(tester, sciences: board(['Malphite AP no Mid']));
+
+      expect(
+        find.text('Os itens desta partida não foram guardados.'),
+        findsOneWidget,
+      );
+      expect(find.text('ITENS PRINCIPAIS'), findsOneWidget);
+    });
+
+    testWidgets('Ciência fora da lista: sobram os itens da partida', (
+      tester,
+    ) async {
+      await openWin(
+        tester,
+        sciences: board(['Outra']),
+        scienceId: 'sumiu',
+        items: [item(3089, 'Capuz da Morte')],
+      );
+
+      expect(find.text('Capuz da Morte'), findsOneWidget);
+      expect(find.textContaining('Esta Ciência saiu da lista'), findsOneWidget);
+    });
   });
 
   testWidgets('medalhas dos pódios ao lado do nome', (tester) async {
