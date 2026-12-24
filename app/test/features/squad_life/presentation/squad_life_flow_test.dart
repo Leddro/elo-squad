@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:elo_squad/core/error/failure.dart';
 import 'package:elo_squad/core/presentation/share_image.dart';
 import 'package:elo_squad/features/squad_life/domain/entities/squad_life.dart';
 import 'package:elo_squad/features/squad_life/presentation/widgets/feed_tab.dart';
@@ -406,5 +407,21 @@ void main() {
     await tester.drag(find.byType(PageView), const Offset(-500, 0));
     await pumpFrames(tester);
     expect(find.text('1 pentakill. Lenda.'), findsOneWidget);
+  });
+
+  testWidgets('retrospectiva mostra o erro quando o servidor falha', (
+    tester,
+  ) async {
+    await openSquad(
+      tester,
+      life: FakeSquadLifeRepository()
+        ..wrappedError = const UnexpectedFailure('HTTP 404'),
+    );
+    await openTab(tester, 'Liga');
+    await tester.tap(find.text('Este mês'));
+    await pumpFrames(tester);
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Tentar de novo'), findsOneWidget);
   });
 }
