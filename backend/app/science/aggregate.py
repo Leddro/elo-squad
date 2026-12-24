@@ -84,7 +84,9 @@ class ChampionStats:
     games: int = 0
     wins: int = 0
     roles: Counter[str] = field(default_factory=Counter)
-    items: Counter[int] = field(default_factory=Counter)  # partidas em que o item estava no fim
+    # Partidas em que o item estava no fim, somando as rotas. As Ciências não usam:
+    # a frequência que vale é a da rota (scoring.RoleBase).
+    items: Counter[int] = field(default_factory=Counter)
     bans: int = 0  # partidas em que foi banido
 
     @property
