@@ -17,7 +17,7 @@ from app.science.packing import merge_builds, pack, unpack
 from app.science.patch_diff import PatchChanges, diff_champions, diff_items
 from app.science.riot import RateLimiter, ScienceRiot
 from app.science.scoring import (
-    MAX_SCIENCES, Loadout, Science, assign_tiers, is_strong, max_order, pick_sciences, wilson_lower_bound,
+    MAX_SCIENCES, ROLE_SLOTS, Loadout, Science, assign_tiers, is_strong, max_order, pick_sciences, wilson_lower_bound,
 )
 from app.science.store import Monochamp
 from fake_science_store import InMemoryScienceStore
@@ -689,6 +689,52 @@ def test_cada_rota_tem_as_suas_vagas() -> None:
                   for n, core in enumerate([(3089, 3157), (3068, 3075), (3031, 3075)])]
     sciences = pick_sciences([*outra_rota, ap_mid(63, 34)], [base], PatchChanges(), CATALOG, {})
     assert Counter(s.role for s in sciences) == {"JUNGLE": 3, "MIDDLE": 1}
+
+
+def test_rota_cheia_nao_toma_as_vagas_das_outras() -> None:
+    """Ex.: o Mid tem muito mais builds e mais partidas; a Camille Suporte aparece assim mesmo."""
+    builds, bases = [], []
+    for champion_id in range(1, MAX_SCIENCES + 51):
+        builds.append(replace(ap_mid(60, 30), champion_id=champion_id))
+        bases.append(replace(baseline(), champion_id=champion_id))
+    for champion_id in range(1001, 1011):
+        builds.append(replace(ap_mid(9, 4), champion_id=champion_id, role="UTILITY"))
+        bases.append(ChampionStats("16.23", champion_id, 100, 50, Counter({"TOP": 92, "UTILITY": 8})))
+    sciences = pick_sciences(builds, bases, PatchChanges(), CATALOG, {})
+    # O que as outras rotas não usam volta para o Mid.
+    assert Counter(s.role for s in sciences) == {"UTILITY": 10, "MIDDLE": MAX_SCIENCES - 10}
+
+
+def test_na_mesma_rota_a_ideia_nova_vem_antes_da_variacao_e_da_repetida() -> None:
+    catalog = ItemCatalog.from_ddragon({
+        **ITEMS,
+        "3742": item("Couraça do Defunto", 2900, ["Armor", "Health"]),
+        "3143": item("Presságio de Randuin", 2700, ["Armor", "Health"]),
+    })
+    padrao = ChampionStats("16.23", 1, 1000, 500, Counter({"UTILITY": 1000}))
+    comum = BuildStats("16.23", 1, "UTILITY", (3068, 3075), 900, 450)
+    variacao = BuildStats("16.23", 1, "UTILITY", (3742, 3143), 90, 45)  # o tanque de sempre, com itens raros
+    outro_estilo = BuildStats("16.23", 1, "UTILITY", (3089, 3157), 10, 5)
+    com_vaga = pick_sciences([comum, variacao, outro_estilo], [padrao], PatchChanges(), catalog, {})
+    assert {s.items[0] for s in com_vaga} == {3742, 3089}  # sobrando lugar, entram as duas
+
+    lotacao, bases = [], [padrao]
+    for champion_id in range(2, ROLE_SLOTS + 1):  # deslocados: uma ideia de cada, e a mesma em outra ordem
+        lotacao += [replace(ap_mid(30, 15, core=core), champion_id=champion_id, role="UTILITY")
+                    for core in [(3089, 3157), (3157, 3089)]]
+        bases.append(ChampionStats("16.23", champion_id, 1000, 500, Counter({"TOP": 950, "UTILITY": 50})))
+    # As outras rotas também estão cheias: não sobra vaga.
+    for n, role in enumerate(["TOP", "JUNGLE", "MIDDLE", "BOTTOM"]):
+        for champion_id in range(1000 * (n + 1), 1000 * (n + 1) + ROLE_SLOTS):
+            lotacao.append(replace(ap_mid(40, 20), champion_id=champion_id, role=role))
+            bases.append(ChampionStats("16.23", champion_id, 1000, 500, Counter({"UTILITY": 950, role: 50})))
+
+    sciences = pick_sciences([comum, variacao, outro_estilo, *lotacao], bases, PatchChanges(), catalog, {})
+    suporte = [s for s in sciences if s.role == "UTILITY"]
+    assert len(sciences) == MAX_SCIENCES and len(suporte) == ROLE_SLOTS
+    assert {s.champion_id for s in suporte} == set(range(1, ROLE_SLOTS + 1))  # um de cada antes de repetir
+    [dele] = [s for s in suporte if s.champion_id == 1]
+    assert dele.items[:2] == [3089, 3157]
 
 
 def test_muita_gente_jogando_vale_mais_que_poucas_partidas_de_uma_pessoa() -> None:

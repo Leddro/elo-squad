@@ -327,7 +327,9 @@ async def publish(store: ScienceStore, static: StaticData, now: datetime) -> int
         ],
     })
     # No log da coleta: é onde se confere se uma build entrou, sem abrir o app.
-    logger.info("Publicadas: %s", " | ".join(f"{s.title} ({s.tier}, {s.wins}/{s.games})" for s in sciences))
+    logger.info("Publicadas: %s", " | ".join(
+        f"{s.title} [{ROLE_NAMES[s.role]}] ({s.tier}, {s.wins}/{s.games})" for s in sciences
+    ))
     return len(sciences)
 
 
