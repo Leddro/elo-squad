@@ -7,7 +7,8 @@ import '../../domain/entities/science.dart';
 part 'science_dtos.freezed.dart';
 part 'science_dtos.g.dart';
 
-/// Documento sciences/current, publicado pela coleta (backend).
+/// Documento sciences/all (ou sciences/current, o formato anterior), publicado
+/// pela coleta (backend).
 @freezed
 abstract class SciencesBoardDto with _$SciencesBoardDto {
   const SciencesBoardDto._();

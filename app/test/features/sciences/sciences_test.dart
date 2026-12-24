@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io' show zlib;
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:elo_squad/core/error/failure.dart';
 import 'package:elo_squad/features/sciences/data/repositories/science_repository_impl.dart';
@@ -370,7 +374,7 @@ void main() {
     expect(find.text('Sem conexão. Verifique sua internet.'), findsOneWidget);
   });
 
-  test('lê sciences/current no formato do backend', () async {
+  test('sem sciences/all, lê sciences/current', () async {
     final db = FakeFirebaseFirestore();
     Map<String, Object?> buildJson(String role) => {
       'championId': 54,
@@ -520,6 +524,45 @@ void main() {
       expect(build.starters, isNull);
     },
   );
+
+  test('lê sciences/all, com as builds comprimidas', () async {
+    final db = FakeFirebaseFirestore();
+    final builds = [
+      for (var i = 0; i < 300; i++)
+        {
+          'id': '$i',
+          'championName': "Kai'Sa",
+          'championIconUrl': null,
+          'role': 'TOP',
+          'title': 'Ciência nº $i',
+          'items': <Object?>[],
+          'boots': null,
+          'skills': '',
+          'maxOrder': '',
+        },
+    ];
+    final updatedAt = Timestamp.fromDate(DateTime.utc(2026, 12, 24, 9));
+    await db.collection('sciences').doc('all').set({
+      'patch': '16.24',
+      'updatedAt': updatedAt,
+      'builds': Blob(
+        Uint8List.fromList(zlib.encode(utf8.encode(jsonEncode(builds)))),
+      ),
+    });
+    // A lista dos apps antigos fica de lado.
+    await db.collection('sciences').doc('current').set({
+      'patch': '16.24',
+      'updatedAt': updatedAt,
+      'builds': builds.take(1).toList(),
+    });
+
+    final board = (await ScienceRepositoryImpl(db).watchCurrent().first)!;
+
+    expect(board.patch, '16.24');
+    expect(board.updatedAt, DateTime.utc(2026, 12, 24, 9));
+    expect(board.builds, hasLength(300));
+    expect(board.builds.last.title, 'Ciência nº 299');
+  });
 
   test('documento ausente: null', () async {
     final result = await ScienceRepositoryImpl(FakeFirebaseFirestore())
