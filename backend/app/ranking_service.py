@@ -270,16 +270,24 @@ class RankingService:
 
     async def _starts(self, pid: str, squad: Squad, fetched: _Fetched, now: datetime) -> dict[str, RankSnapshot]:
         """Retratos do começo do período. Quem não tem (entrou no meio) ganha
-        um retrato agora: começa do zero, sem contar o que fez antes."""
+        um retrato agora: começa do zero, sem contar o que fez antes.
+
+        Quem começou sem ranque passa a contar do primeiro elo que aparecer
+        (fim das partidas de posicionamento); sem isso, ficaria sem pontos até
+        o período acabar. O `taken_at` não muda: as Ciências já feitas valem."""
         puuids = [m.puuid for m in squad.members.values() if m.puuid in fetched.current]
         starts = await self._store.get_snapshots(pid, puuids)
         missing = {
             p: RankSnapshot(entry=fetched.current[p], taken_at=now)
             for p in puuids if p not in starts and p not in fetched.failed
         }
-        if missing:
-            await self._store.save_snapshots(pid, missing)
-            starts.update(missing)
+        placed = {
+            p: snapshot.model_copy(update={"entry": fetched.current[p]})
+            for p, snapshot in starts.items() if snapshot.entry is None and fetched.current.get(p) is not None
+        }
+        if changed := missing | placed:
+            await self._store.save_snapshots(pid, changed)
+            starts.update(changed)
         return starts
 
     @staticmethod

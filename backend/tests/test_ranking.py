@@ -172,6 +172,27 @@ def test_ao_longo_da_semana_soma_o_pdl_e_avisa_a_promocao(
     assert promotion["data"]["squadId"] == "s1"  # tocar abre o squad
 
 
+def test_sem_ranque_no_comeco_conta_o_pdl_a_partir_do_primeiro_elo(
+    service: RankingService, store: InMemoryStore, riot: FakeRiot, moment: Moment, brabos: Squad,
+) -> None:
+    riot.league["p-a"] = []  # ainda no posicionamento
+    riot.league["p-b"] = league("SILVER", "I", 80)
+    run(service.refresh())
+
+    moment.now += timedelta(hours=2)
+    riot.league["p-a"] = league("GOLD", "IV", 20, wins=3, losses=2)
+    run(service.refresh())
+    first = {e.uid: e for e in store.rankings[("s1", "2026-W48")].entries}["a"]
+    assert (first.lp_delta, first.points, first.games) == (0, 0, 0)
+
+    moment.now += timedelta(hours=2)
+    riot.league["p-a"] = league("GOLD", "IV", 62, wins=5, losses=2)
+    run(service.refresh())
+    then = {e.uid: e for e in store.rankings[("s1", "2026-W48")].entries}["a"]
+    assert (then.lp_delta, then.points, then.games) == (42, 42, 2)
+    assert store.snapshots["2026-W48"]["p-a"].taken_at == WEDNESDAY
+
+
 def test_riot_falhou_para_um_jogador_mantem_o_elo_anterior(
     service: RankingService, store: InMemoryStore, riot: FakeRiot, moment: Moment, brabos: Squad,
 ) -> None:
