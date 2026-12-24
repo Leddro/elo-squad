@@ -23,7 +23,8 @@ App Flutter ──HTTP──▶ Backend proxy (FastAPI) ──HTTP + chave──
      │                  • squads e ranking (Firestore)
      └── Firebase: login, leitura do Firestore, notificações (FCM)
 
-GitHub Actions (agendado) ──▶ proxy: atualiza o ranking de hora em hora e fecha a semana
+GitHub Actions (agendado) ──▶ proxy: atualiza todos os rankings e fecha a semana
+Abrir um squad no app ──▶ proxy: atualiza o ranking dele (no máximo a cada 10 min)
 GitHub Actions (a cada 3 h) ──▶ coleta das Ciências ──▶ Firestore (sciences/all)
 ```
 

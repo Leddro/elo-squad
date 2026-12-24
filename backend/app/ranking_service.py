@@ -2,16 +2,17 @@
 
 Pontos = PDL ganho na Solo/Duo + bônus das vitórias com Ciências.
 
-Rodado por uma tarefa agendada (a cada hora, POST /jobs/refresh-rankings):
+Rodado por uma tarefa agendada (POST /jobs/refresh-rankings) e quando um membro
+abre o squad (POST /squads/{id}/refresh):
 atualiza o período em andamento, avisa promoções e, quando o período acaba,
 fecha o resultado, dá os troféus do pódio e começa o próximo (se repetir).
 """
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app import mappers
 from app.auth import AuthUser
@@ -35,6 +36,11 @@ logger = logging.getLogger(__name__)
 # Chamadas simultâneas à Riot (dev key: 20 por segundo).
 _CONCURRENCY = 5
 PODIUM_SIZE = 3
+# Abrir o squad só refaz o ranking se ele tiver mais que isto.
+MEMBER_REFRESH_EVERY = timedelta(minutes=10)
+
+# Lê as partidas novas (o registro do bônus) destes PUUIDs; None = de todos.
+Collect = Callable[[set[str] | None], Awaitable[int]]
 
 _TIER_NAMES = {
     "IRON": "Ferro", "BRONZE": "Bronze", "SILVER": "Prata", "GOLD": "Ouro",
@@ -122,16 +128,56 @@ class RankingService:
         self._notifier = notifier
         self._clock = clock
         self._life = life
+        # Uma atualização por vez: duas juntas comparariam com o mesmo ranking
+        # anterior e repetiriam os avisos e os eventos do feed.
+        self._lock = asyncio.Lock()
 
-    async def refresh(self, only: str | None = None) -> int:
-        """Atualiza o ranking de todos os squads (ou só de `only`). Devolve quantos.
+    async def refresh(self, only: str | None = None, collect: Collect | None = None) -> int:
+        """Atualiza o ranking de todos os squads (ou só de `only`), lendo antes
+        as partidas novas com `collect`. Devolve quantos."""
+        async with self._lock:
+            await self._collect(collect, None)
+            return await self._refresh(only)
+
+    async def refresh_for_member(self, user: AuthUser, squad_id: str, collect: Collect | None = None) -> bool:
+        """Um membro abriu o squad: atualiza só ele, se o ranking estiver velho.
+        Devolve se atualizou."""
+        async with self._lock:
+            # Tudo dentro da trava: quem esperou por outra atualização já acha o ranking novo.
+            squad = await self._store.get_squad(squad_id)
+            if squad is None or user.uid not in squad.member_uids:
+                raise SquadNotFoundError()
+            if squad.period is not None:
+                latest = await self._store.get_ranking(squad_id, period_id(squad.period))
+                closed = latest is not None and latest.final and not squad.period.repeat
+                if closed or (latest is not None and self._clock() - latest.updated_at < MEMBER_REFRESH_EVERY):
+                    return False
+            await self._collect(collect, {m.puuid for m in squad.members.values()})
+            await self._refresh(squad_id)
+            return True
+
+    @staticmethod
+    async def _collect(collect: Collect | None, puuids: set[str] | None) -> None:
+        if collect is None:
+            return
+        try:
+            await collect(puuids)
+        except Exception:  # o ranking (PDL) atualiza mesmo se o bônus falhar
+            logger.exception("Bônus das Ciências falhou")
+
+    async def _refresh(self, only: str | None) -> int:
+        """Todos os squads, ou só `only`.
 
         Pode rodar de novo sem estragos (a tarefa agendada tenta outra vez se
         a resposta não chegar): período já fechado é pulado, e o retrato do
         começo não é sobrescrito.
         """
         now = self._clock()
-        squads = [(sid, sq) for sid, sq in await self._store.list_squads() if only in (None, sid)]
+        if only is None:
+            squads = await self._store.list_squads()
+        else:
+            squad = await self._store.get_squad(only)
+            squads = [(only, squad)] if squad is not None else []
         puuids = self._puuids(squads)
         fetched = await self._fetch(puuids)
         # Um documento por jogador (o registro do bônus): vitórias com Ciência
