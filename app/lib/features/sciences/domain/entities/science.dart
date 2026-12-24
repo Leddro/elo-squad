@@ -198,7 +198,7 @@ enum WinRateBasis {
   /// Partidas com esta build.
   build,
 
-  /// Partidas de quem é especialista nesta build.
+  /// Partidas de quem é especialista nesta build (publicações até 2026-12-24).
   specialist,
 
   /// Partidas do mesmo estilo (AP, Tanque...) com os itens em outras ordens.

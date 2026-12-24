@@ -225,7 +225,7 @@ def test_build_que_perde_entra_so_muda_o_tier() -> None:
     assert len({s.title for s in sciences}) == 2
 
 
-def test_taxa_de_vitoria_e_a_dos_especialistas() -> None:
+def test_especialista_ajuda_a_entrar_mas_a_taxa_e_de_todas_as_partidas() -> None:
     names = {MALPHITE: "Malphite"}
     build = ap_mid(6, 4)  # menos de 8 partidas: entra pelo especialista
     build.players = Counter({"especialista": 4, "curioso": 2})
@@ -233,7 +233,7 @@ def test_taxa_de_vitoria_e_a_dos_especialistas() -> None:
 
     [science] = pick_sciences([build], [baseline()], PatchChanges(), CATALOG, names)
 
-    assert (science.games, science.wins, science.win_rate_basis) == (4, 4, "specialist")
+    assert (science.games, science.wins, science.win_rate_basis) == (6, 4, "build")
     build.players = Counter({"a": 3, "b": 3})
     assert pick_sciences([build], [baseline()], PatchChanges(), CATALOG, names) == []
 
