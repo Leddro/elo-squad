@@ -20,6 +20,13 @@ String dayMonth(DateTime date) {
       '${local.month.toString().padLeft(2, '0')}';
 }
 
+/// "dd/mm às hh:mm": diferencia partidas do mesmo dia.
+String dayMonthTime(DateTime date) {
+  final local = date.toLocal();
+  return '${dayMonth(date)} às ${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}';
+}
+
 /// O período vai até a meia-noite: o último dia é o anterior ao fim.
 String periodRange(DateTime start, DateTime end) =>
     '${dayMonth(start)} a ${dayMonth(end.subtract(const Duration(minutes: 1)))}';
@@ -288,7 +295,7 @@ class _ScienceWinTile extends ConsumerWidget {
         fallbackIcon: Icons.shield,
       ),
       title: Text(win.title),
-      subtitle: Text('Tier ${win.tier} · ${dayMonth(win.playedAt)}'),
+      subtitle: Text('Tier ${win.tier} · ${dayMonthTime(win.playedAt)}'),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 4,

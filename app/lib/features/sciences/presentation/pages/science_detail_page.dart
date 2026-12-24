@@ -44,18 +44,27 @@ class ScienceDetailPage extends ConsumerWidget {
 
 /// O conteúdo da tela da build, também usado na vitória de um colega.
 class ScienceBuildView extends StatelessWidget {
-  const ScienceBuildView({super.key, required this.science, this.played});
+  const ScienceBuildView({
+    super.key,
+    required this.science,
+    this.played,
+    this.playedTier,
+  });
 
   final ScienceBuild science;
 
   /// O que alguém do squad fez numa partida com esta build (logo após o topo).
   final Widget? played;
 
+  /// O tier que valeu naquela partida. O topo mostra este, e não o de hoje: o
+  /// tier muda a cada publicação, e dois na mesma tela confundem.
+  final ScienceTier? playedTier;
+
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
     children: [
-      _Hero(science: science),
+      _Hero(science: science, tier: playedTier ?? science.tier),
       if (played case final played?) ...[const SizedBox(height: 12), played],
       if (science.spells != null || science.starters != null) ...[
         const SizedBox(height: 12),
@@ -95,9 +104,10 @@ class ScienceBuildView extends StatelessWidget {
 /// Topo: retrato do campeão na moldura dourada, título em serifa, rota, tier
 /// e as taxas, sobre um fundo que escurece para baixo.
 class _Hero extends StatelessWidget {
-  const _Hero({required this.science});
+  const _Hero({required this.science, required this.tier});
 
   final ScienceBuild science;
+  final ScienceTier tier;
 
   @override
   Widget build(BuildContext context) {
@@ -149,7 +159,7 @@ class _Hero extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                TierBadge(tier: science.tier, size: 40),
+                TierBadge(tier: tier, size: 40),
               ],
             ),
             const SizedBox(height: 16),

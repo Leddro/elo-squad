@@ -3,6 +3,7 @@ import 'package:elo_squad/features/sciences/domain/entities/science.dart';
 import 'package:elo_squad/features/squads/domain/entities/squad.dart';
 import 'package:elo_squad/features/squads/domain/entities/squad_ranking.dart';
 import 'package:elo_squad/features/squads/presentation/pages/squad_detail_page.dart';
+import 'package:elo_squad/features/squads/presentation/widgets/ranking_section.dart';
 import 'package:elo_squad/features/summoner/domain/entities/ranked.dart';
 import 'package:elo_squad/features/summoner/domain/entities/riot_id.dart';
 import 'package:elo_squad/features/summoner/domain/entities/tier.dart';
@@ -152,7 +153,13 @@ void main() {
 
     expect(find.text('+56 pts'), findsOneWidget); // PDL
     expect(find.text('Malphite AP no Mid'), findsOneWidget);
-    expect(find.text('Tier D · 25/11'), findsOneWidget);
+    // Com a hora: duas vitórias no mesmo dia não ficam iguais.
+    final playedAt = DateTime.utc(2026, 11, 25, 15).toLocal();
+    final hour = '${playedAt.hour}'.padLeft(2, '0');
+    expect(
+      find.text('Tier D · ${dayMonth(playedAt)} às $hour:00'),
+      findsOneWidget,
+    );
     expect(find.text('Ver perfil'), findsOneWidget);
   });
 
@@ -219,6 +226,12 @@ void main() {
       expect(find.text('NESTA PARTIDA'), findsOneWidget);
       expect(find.text('Tormento de Liandry'), findsOneWidget);
       expect(find.text('Malphite Tanque no Mid'), findsOneWidget);
+      // O tier do topo é o que valeu na partida; o de hoje vai por extenso.
+      expect(find.text('D'), findsOneWidget);
+      expect(
+        find.textContaining('Hoje esta build está no Tier C.'),
+        findsOneWidget,
+      );
 
       await tester.pageBack();
       await pumpFrames(tester);
