@@ -15,7 +15,7 @@ from app.science.aggregate import Aggregator, BuildStats, ChampionStats
 from app.science.packing import pack
 from app.science.patch_diff import PatchChanges
 from app.science.riot import PLATFORMS
-from app.science.scoring import MAX_SCIENCES
+from app.science.scoring import ROLE_NAMES, ROLE_SLOTS
 from app.science.store import CHUNKS, CURRENT_SCIENCES, STATS, FirestoreScienceStore, chunk_packs
 from fake_firestore import FakeFirestore
 from fake_science_store import InMemoryScienceStore
@@ -233,7 +233,7 @@ def test_publicacao_cheia_cabe_nos_documentos() -> None:
         build | {"id": str(n), "title": f"Campeão {n} AP no Mid", "items": [piece() for _ in range(3)],
                  "nextItems": [{"games": 9, "options": [piece() for _ in range(3)]} for _ in range(3)],
                  "spells": loadout(), "starters": loadout(), "winRate": rnd.random()}
-        for n in range(MAX_SCIENCES)
+        for n in range(ROLE_SLOTS * len(ROLE_NAMES))
     ]
     db = FakeFirestore()
     asyncio.run(FirestoreScienceStore(db).publish({"patch": "16.23", "updatedAt": NOW, "builds": builds}))
@@ -244,7 +244,7 @@ def test_publicacao_cheia_cabe_nos_documentos() -> None:
     assert current["builds"] == builds[:CURRENT_SCIENCES]
     assert len(json.dumps(current["builds"], ensure_ascii=False).encode()) < limit * 0.9
     [history] = [d for p, d in db.docs.items() if p.startswith("scienceHistory/")]
-    assert len(history["builds"]) == MAX_SCIENCES  # o bônus vale para todas
+    assert len(history["builds"]) == ROLE_SLOTS * len(ROLE_NAMES)  # o bônus vale para todas
     assert len(json.dumps(history["builds"], ensure_ascii=False).encode()) < limit / 2
 
 

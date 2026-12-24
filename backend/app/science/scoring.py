@@ -1,21 +1,21 @@
 """Quais builds viram Ciência, em que ordem, e o título de cada uma.
 
-Ciência = build das partidas de elite que é INCOMUM (rota fora do padrão do
-campeão, ou sem nenhum dos itens principais dele NAQUELA rota) e que alguém joga
-de verdade:
-tem um especialista (repete a build) ou um mínimo de partidas. O especialista só
-ajuda a entrar: a taxa de vitória e o tier saem de TODAS as partidas da build.
+Ciência = uma ideia que o campeão normalmente NÃO faz. A build é comparada com o
+dia a dia dele por três regras, e a ordem de compra não conta (A > B e B > A são a
+mesma build):
+  - nas rotas de sempre dele: o ESTILO é raro ali (Twitch AP, Sion de letalidade) e
+    nenhum dos 2 primeiros itens é de sempre;
+  - fora das rotas de sempre: nenhum dos 2 primeiros itens é de sempre nas rotas
+    normais dele (Neeko On-hit no Top);
+  - fora das rotas de sempre com os itens de sempre: só se estiver GANHANDO MUITO
+    (`is_strong`). Trocar de rota com a mesma build, sozinho, não é novidade.
+Feitiços raros também são outra ideia de jogo, se a build for forte com eles.
 
-Quem está GANHANDO MUITO (`is_strong`) tem dois direitos a mais:
-  - entra mesmo já um pouco popular (rota secundária ou item em até 30% das
-    partidas) ou só pelos feitiços raros: build forte se espalha, e sumir da
-    lista por isso esconderia a mecânica do momento;
-  - vai na frente quando não cabem todas.
-Cada rota tem as suas vagas (`_choose`), e uma ideia nova passa na frente de uma
-variação do que o campeão já faz ali: quem abre a lista de Suporte quer ver a
-Camille, não a terceira ordem de itens da Janna.
-E a mesma ideia com os itens em ordens diferentes conta junto (`_style_pools`):
-Pistola > Rabadon e Rabadon > Pistola são o mesmo AP.
+Cada ideia (campeão, rota e estilo) aparece uma vez, com a build mais jogada, e a
+lista não é completada: rota sem ideia nova fica com menos. A taxa de vitória e o
+tier saem de TODAS as partidas da build.
+Ideia espalhada em builds de poucas partidas conta junto (`_style_pools`):
+Pistola > Rabadon e Rabadon > Zhonya são o mesmo AP.
 """
 
 import logging
@@ -29,25 +29,23 @@ from app.science.patch_diff import PatchChanges
 
 logger = logging.getLogger(__name__)
 
-MIN_GAMES = 8                # partidas mínimas da build sem especialista
-MIN_CHAMPION_GAMES = 30      # abaixo disso não dá para dizer o que é "comum" no campeão
-OFF_ROLE_SHARE = 0.15        # rota em menos de 15% das partidas do campeão
-OFF_BUILD_SHARE = 0.15       # item em menos de 15% das partidas do campeão na rota
-STAPLE_SHARE = 0.30          # item em 30% ou mais: é principal, e a build que o tem não é incomum
-SECOND_ROLE_SHARE = 0.30     # rota secundária: a build forte ainda conta como fora do padrão
+MIN_WEIGHT = 20              # partidas da build, com as de especialistas valendo por duas
+MIN_CHAMPION_GAMES = 30      # abaixo disso não dá para dizer o que é "de sempre" no campeão
+USUAL_ROLE_SHARE = 0.15      # rota de sempre: 15% ou mais das partidas do campeão
+USUAL_ITEM_SHARE = 0.20      # item de sempre: comprado em 20% ou mais das partidas dele na rota
+RARE_STYLE_SHARE = 0.15      # estilo raro: menos de 15% das partidas dele na rota
+TITLE_ROLE_SHARE = 0.30      # rota em menos de 30% das partidas: o título diz qual é
 STRONG_MIN_GAMES = 20        # "forte" pede amostra: 20+ partidas...
 STRONG_WIN_RATE = 0.50       # ...e o winrate pessimista (Wilson) acima disso
-MIN_STYLE_GAMES = 12         # partidas somadas do mesmo estilo em ordens de compra diferentes
-MIN_LEADER_GAMES = 3         # a ordem que representa o estilo se repete pelo menos isso
+MIN_STYLE_GAMES = 20         # partidas somadas do mesmo estilo em builds diferentes
+MIN_LEADER_GAMES = 3         # a build que representa o estilo se repete pelo menos isso
 RARE_SPELLS_SHARE = 0.10     # feitiços em menos de 10% das partidas do campeão na rota
 RARE_STARTER_SHARE = 0.10
 MIN_LOADOUT_GAMES = 30       # partidas com feitiços/iniciais para dizer o que é raro
 PATCH_WEIGHT = 0.01          # por ponto de buff/nerf
 MAX_PATCH_BONUS = 0.05
-MAX_PER_ROLE = 3             # por campeão em cada rota: as do Varus Bot não tomam a vaga das do Top
-MAX_PER_STYLE = 2            # do mesmo campeão, rota e estilo (ordens trocadas não tomam a vaga de outra ideia)
-MAX_SCIENCES = 500
-ROLE_SLOTS = 100             # vagas de cada rota; o que uma não usa sobra para as outras
+MAX_PER_ROLE = 2             # ideias do mesmo campeão em cada rota
+ROLE_SLOTS = 30              # vagas de cada rota: uma não toma as da outra
 
 ROLE_NAMES = {"TOP": "Top", "JUNGLE": "Selva", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Suporte"}
 _ROLE_PHRASE = {"TOP": "no Top", "JUNGLE": "na Selva", "MIDDLE": "no Mid", "BOTTOM": "no Bot", "UTILITY": "de Suporte"}
@@ -163,14 +161,19 @@ def _patch_bonus(build: BuildStats, items: list[int], changes: PatchChanges) -> 
 
 
 def _merge_by_build(builds: list[BuildStats]) -> list[BuildStats]:
-    """Soma os patches (ex.: o atual e o anterior) de cada build."""
-    merged: dict[tuple[int, str, tuple[int, int]], BuildStats] = {}
+    """Soma os patches (ex.: o atual e o anterior) e as ordens de compra de cada
+    build. Os itens ficam na ordem mais jogada."""
+    orders: dict[tuple[int, str, frozenset[int]], dict[tuple[int, int], BuildStats]] = {}
     for b in builds:
-        key = (b.champion_id, b.role, b.core)
-        if key not in merged:
-            merged[key] = BuildStats(b.patch, b.champion_id, b.role, b.core)
-        merged[key].merge(b)
-    return list(merged.values())
+        same_items = orders.setdefault((b.champion_id, b.role, frozenset(b.core)), {})
+        same_items.setdefault(b.core, BuildStats(b.patch, b.champion_id, b.role, b.core)).merge(b)
+    merged: list[BuildStats] = []
+    for same_items in orders.values():
+        main, *others = sorted(same_items.values(), key=lambda b: (b.games, b.wins, b.core), reverse=True)
+        for b in others:
+            main.merge(b)
+        merged.append(main)
+    return merged
 
 
 def _merge_by_champion(champions: list[ChampionStats]) -> dict[int, ChampionStats]:
@@ -188,17 +191,13 @@ def is_strong(games: int, wins: int) -> bool:
 
 @dataclass(slots=True)
 class RoleBase:
-    """O que é comum no campeão NESTA rota, somando todas as builds dele nela. Cada
-    rota tem a sua base: o Varus Bot não diz o que é comum no Varus Top."""
+    """O dia a dia do campeão NESTA rota, somando todas as builds dele nela. Cada
+    rota tem a sua base: o que o Varus Bot joga não muda a taxa do Varus Top."""
     games: int = 0
     items: Counter[int] = field(default_factory=Counter)  # partidas em que o item foi comprado
     spells: Counter[str] = field(default_factory=Counter)
     starters: Counter[str] = field(default_factory=Counter)
     styles: Counter[str | None] = field(default_factory=Counter)  # partidas de cada estilo (AP, Tanque...)
-
-    @property
-    def main_style(self) -> str | None:
-        return self.styles.most_common(1)[0][0] if self.styles else None
 
 
 def _role_bases(builds: list[BuildStats], catalog: ItemCatalog) -> dict[tuple[int, str], RoleBase]:
@@ -216,23 +215,32 @@ def _role_bases(builds: list[BuildStats], catalog: ItemCatalog) -> dict[tuple[in
     return bases
 
 
-def _uncommon(build: BuildStats, champ: ChampionStats, base: RoleBase, strong: bool) -> bool:
-    """A build foge do padrão do campeão? Para a forte, o corte é mais largo."""
-    role_share = champ.roles[build.role] / champ.sample
-    if role_share < (SECOND_ROLE_SHARE if strong else OFF_ROLE_SHARE):
+def _is_new(
+    build: BuildStats, style: str | None, champ: ChampionStats, bases: dict[tuple[int, str], RoleBase],
+) -> bool:
+    """A build é uma ideia que o campeão normalmente não faz? (as regras no topo do arquivo)"""
+
+    def usual_role(role: str) -> bool:
+        return champ.roles[role] / champ.sample >= USUAL_ROLE_SHARE
+
+    def has_usual_item(base: RoleBase) -> bool:
+        return any(base.items[i] / base.games >= USUAL_ITEM_SHARE for i in build.core)
+
+    if usual_role(build.role):
+        base = bases[build.champion_id, build.role]
+        if base.games < MIN_CHAMPION_GAMES:
+            return False  # poucas partidas na rota para dizer o que é de sempre nela
+        return base.styles[style] / base.games < RARE_STYLE_SHARE and not has_usual_item(base)
+    if is_strong(build.games, build.wins):
         return True
-    if base.games < MIN_CHAMPION_GAMES:
-        return False  # poucas partidas na rota para dizer o que é comum nela
-    # Algum item raro e NENHUM dos principais: trocar só o 2º item da build
-    # principal é adaptação à partida, não Ciência.
-    shares = [base.items[i] / base.games for i in build.core]
-    return max(shares) < STAPLE_SHARE and (strong or min(shares) < OFF_BUILD_SHARE)
+    usual = [bases[build.champion_id, r] for r in ROLE_NAMES if usual_role(r) and (build.champion_id, r) in bases]
+    return not any(has_usual_item(base) for base in usual)
 
 
 def _style_pools(rejected: list[BuildStats], catalog: ItemCatalog) -> list[BuildStats]:
-    """Builds incomuns com poucas partidas cada uma, somadas por campeão, rota e
-    estilo (AP, Tanque...). Quem representa é a ordem mais jogada: os itens são
-    os dela; partidas, runas, feitiços e o resto, do estilo inteiro. Só entra
+    """Builds novas com poucas partidas cada uma, somadas por campeão, rota e
+    estilo (AP, Tanque...). Quem representa é a mais jogada: os itens são os
+    dela; partidas, runas, feitiços e o resto, do estilo inteiro. Só entra
     se o estilo ganha pelo menos metade das partidas."""
     groups: dict[tuple[int, str, str], list[BuildStats]] = {}
     for b in rejected:
@@ -246,11 +254,15 @@ def _style_pools(rejected: list[BuildStats], catalog: ItemCatalog) -> list[Build
         pool = BuildStats(leader.patch, leader.champion_id, leader.role, leader.core)
         for b in group:
             pool.merge(b)
-        # A sequência de itens é a de quem comprou nessa ordem.
+        # A sequência de itens é a de quem fez essa build.
         pool.thirds, pool.later = leader.thirds, leader.later
         if pool.games >= MIN_STYLE_GAMES and pool.wins * 2 >= pool.games:
             pools.append(pool)
     return pools
+
+
+def _weight(build: BuildStats) -> int:
+    return build.games + build.specialists()[0]
 
 
 def _loadout(games: Counter[str], wins: Counter[str], base: Counter[str], rare: float) -> Loadout | None:
@@ -268,8 +280,7 @@ class Candidate:
     science: Science
     style: str | None
     strong: bool
-    new_idea: bool  # campeão fora da rota dele, ou estilo que não é o padrão dele ali
-    weight: int     # partidas, com as de especialistas valendo por duas
+    weight: int  # partidas, com as de especialistas valendo por duas
 
     @property
     def role(self) -> tuple[int, str]:
@@ -277,42 +288,24 @@ class Candidate:
 
 
 def _choose(candidates: list[Candidate], catalog: ItemCatalog) -> list[Science]:
-    """Quem fica com as vagas. Em cada rota: as fortes; depois as ideias novas, uma
-    vez cada antes de repetir campeão e estilo; por último, as variações do padrão.
-    Empate: as mais jogadas. A partida de um especialista vale por duas: mostra que
-    alguém insiste na ideia, sem deixar 7 partidas de uma pessoa passarem na frente
-    de 60 de muita gente."""
-    by_weight = sorted(candidates, key=lambda c: (c.strong, c.weight, c.science.score), reverse=True)
-    seen: set[tuple[int, str, str | None]] = set()
-    ranked: list[tuple[tuple[bool, bool, bool], Candidate]] = []
-    for c in by_weight:
-        idea = (*c.role, c.style)
-        ranked.append(((c.strong, c.new_idea, idea not in seen), c))
-        seen.add(idea)
-    ranked.sort(key=lambda r: r[0], reverse=True)  # estável: mantém a ordem por partidas
-    queue = [c for _, c in ranked]
-
+    """Quem fica com as vagas de cada rota: as fortes e, depois, as mais jogadas. A
+    partida de um especialista vale por duas: mostra que alguém insiste na ideia, sem
+    deixar 7 partidas de uma pessoa passarem na frente de 60 de muita gente."""
     picked: list[Science] = []
     used: Counter[str] = Counter()
     per_role: Counter[tuple[int, str]] = Counter()
-    per_style: Counter[tuple[int, str, str | None]] = Counter()
+    ideas: set[tuple[int, str, str | None]] = set()
     titles: set[str] = set()
-    for slots in (ROLE_SLOTS, MAX_SCIENCES):  # a segunda volta reparte as vagas que sobraram
-        waiting: list[Candidate] = []
-        for c in queue:
-            idea = (*c.role, c.style)
-            if per_role[c.role] >= MAX_PER_ROLE or per_style[idea] >= MAX_PER_STYLE:
-                continue
-            if used[c.science.role] >= slots or len(picked) == MAX_SCIENCES:
-                waiting.append(c)
-                continue
-            science = _unique_title(c.science, titles, catalog)
-            titles.add(science.title)
-            used[science.role] += 1
-            per_role[c.role] += 1
-            per_style[idea] += 1
-            picked.append(science)
-        queue = waiting
+    for c in sorted(candidates, key=lambda c: (c.strong, c.weight, c.science.score), reverse=True):
+        idea = (*c.role, c.style)
+        if idea in ideas or per_role[c.role] >= MAX_PER_ROLE or used[c.science.role] >= ROLE_SLOTS:
+            continue
+        science = _unique_title(c.science, titles, catalog)
+        titles.add(science.title)
+        ideas.add(idea)
+        per_role[c.role] += 1
+        used[science.role] += 1
+        picked.append(science)
     return picked
 
 
@@ -337,10 +330,8 @@ def _log_roles(
         with_build = sum(b.games for b in merged if b.role == role)
         mine = [s for s in picked if s.role == role]
         logger.info(
-            "%s: %d partidas, %d com build; %d builds passaram na regra (%d ideias novas), "
-            "%d publicadas de %d campeões",
+            "%s: %d partidas, %d com build; %d builds passaram na regra, %d publicadas de %d campeões",
             name, games, with_build, sum(c.science.role == role for c in candidates),
-            sum(c.science.role == role and c.new_idea for c in candidates),
             len(mine), len({s.champion_id for s in mine}),
         )
 
@@ -353,7 +344,7 @@ def pick_sciences(
     champion_names: dict[int, str],
     ban_matches: int = 0,
 ) -> list[Science]:
-    """Só entram builds incomuns que alguém joga de verdade.
+    """Só entram ideias novas que alguém joga de verdade (ver o topo do arquivo).
     Devolve já com tier e ordenada pelo tier (ver assign_tiers)."""
     by_champion = _merge_by_champion(champions)
     # Cada partida da base tem 10 jogadores (menos os sem rota, raros).
@@ -367,14 +358,14 @@ def pick_sciences(
         champ = by_champion.get(build.champion_id)
         if champ is None or champ.sample < MIN_CHAMPION_GAMES:
             continue
-        base = bases[build.champion_id, build.role]
-        if not _uncommon(build, champ, base, is_strong(build.games, build.wins)):
+        if not _is_new(build, catalog.archetype(list(build.core)), champ, bases):
+            base = bases[build.champion_id, build.role]
             spells = _loadout(build.spells, build.spell_wins, base.spells, RARE_SPELLS_SHARE)
             # Itens do dia a dia com feitiços raros: outra ideia de jogo, se for forte.
             # A força é a das partidas COM os feitiços, não a da build toda.
             if not (spells and spells.unusual and is_strong(*spells.options[0][1:])):
                 continue
-        if build.games >= MIN_GAMES or build.specialists()[0]:
+        if _weight(build) >= MIN_WEIGHT:
             accepted.append((build, False))
         else:
             few_games.append(build)
@@ -397,7 +388,7 @@ def pick_sciences(
             champion_id=build.champion_id,
             role=build.role,
             title=_title(champion_names.get(build.champion_id, "?"), catalog.archetype(items), build.role,
-                         role_share < SECOND_ROLE_SHARE, catalog, items),
+                         role_share < TITLE_ROLE_SHARE, catalog, items),
             items=items,
             boots=build.boots.most_common(1)[0][0] if build.boots else None,
             skills=skills,
@@ -415,12 +406,8 @@ def pick_sciences(
             spells=_loadout(build.spells, build.spell_wins, base.spells, RARE_SPELLS_SHARE),
             starters=_loadout(build.starters, build.starter_wins, base.starters, RARE_STARTER_SHARE),
         )
-        style = catalog.archetype(list(build.core))
         candidates.append(Candidate(
-            science, style,
-            strong=is_strong(build.games, build.wins),
-            new_idea=role_share < SECOND_ROLE_SHARE or (style is not None and style != base.main_style),
-            weight=build.games + build.specialists()[0],
+            science, catalog.archetype(items), is_strong(build.games, build.wins), _weight(build),
         ))
 
     picked = _choose(candidates, catalog)
