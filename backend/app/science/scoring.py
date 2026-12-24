@@ -1,7 +1,8 @@
 """Quais builds viram Ciência, em que ordem, e o título de cada uma.
 
 Ciência = build das partidas de elite que é INCOMUM (rota fora do padrão do
-campeão, ou sem nenhum dos itens principais dele) e que alguém joga de verdade:
+campeão, ou sem nenhum dos itens principais dele NAQUELA rota) e que alguém joga
+de verdade:
 tem um especialista (repete a build) ou um mínimo de partidas. O especialista só
 ajuda a entrar: a taxa de vitória e o tier saem de TODAS as partidas da build.
 
@@ -28,7 +29,7 @@ logger = logging.getLogger(__name__)
 MIN_GAMES = 8                # partidas mínimas da build sem especialista
 MIN_CHAMPION_GAMES = 30      # abaixo disso não dá para dizer o que é "comum" no campeão
 OFF_ROLE_SHARE = 0.15        # rota em menos de 15% das partidas do campeão
-OFF_BUILD_SHARE = 0.15       # item em menos de 15% das partidas do campeão
+OFF_BUILD_SHARE = 0.15       # item em menos de 15% das partidas do campeão na rota
 STAPLE_SHARE = 0.30          # item em 30% ou mais: é principal, e a build que o tem não é incomum
 SECOND_ROLE_SHARE = 0.30     # rota secundária: a build forte ainda conta como fora do padrão
 STRONG_MIN_GAMES = 20        # "forte" pede amostra: 20+ partidas...
@@ -181,18 +182,40 @@ def is_strong(games: int, wins: int) -> bool:
     return games >= STRONG_MIN_GAMES and wilson_lower_bound(wins, games) >= STRONG_WIN_RATE
 
 
-def _uncommon(build: BuildStats, champ: ChampionStats, catalog: ItemCatalog, strong: bool) -> bool:
+@dataclass(slots=True)
+class RoleBase:
+    """O que é comum no campeão NESTA rota, somando todas as builds dele nela. Cada
+    rota tem a sua base: o Varus Bot não diz o que é comum no Varus Top."""
+    games: int = 0
+    items: Counter[int] = field(default_factory=Counter)  # partidas em que o item foi comprado
+    spells: Counter[str] = field(default_factory=Counter)
+    starters: Counter[str] = field(default_factory=Counter)
+
+
+def _role_bases(builds: list[BuildStats]) -> dict[tuple[int, str], RoleBase]:
+    bases: dict[tuple[int, str], RoleBase] = {}
+    for b in builds:
+        base = bases.setdefault((b.champion_id, b.role), RoleBase())
+        base.games += b.games
+        for item_id in b.core:
+            base.items[item_id] += b.games
+        for counter in (b.thirds, *b.later):
+            base.items.update(counter)
+        base.spells.update(b.spells)
+        base.starters.update(b.starters)
+    return bases
+
+
+def _uncommon(build: BuildStats, champ: ChampionStats, base: RoleBase, strong: bool) -> bool:
     """A build foge do padrão do campeão? Para a forte, o corte é mais largo."""
     role_share = champ.roles[build.role] / champ.sample
     if role_share < (SECOND_ROLE_SHARE if strong else OFF_ROLE_SHARE):
         return True
-    if any(catalog.evolves(i) for i in build.core):
-        # A base conta os itens do FIM da partida, quando o Manamune já virou
-        # Muramana: não dá para saber a frequência.
-        return False
+    if base.games < MIN_CHAMPION_GAMES:
+        return False  # poucas partidas na rota para dizer o que é comum nela
     # Algum item raro e NENHUM dos principais: trocar só o 2º item da build
     # principal é adaptação à partida, não Ciência.
-    shares = [champ.items[i] / champ.sample for i in build.core]
+    shares = [base.items[i] / base.games for i in build.core]
     return max(shares) < STAPLE_SHARE and (strong or min(shares) < OFF_BUILD_SHARE)
 
 
@@ -220,22 +243,6 @@ def _style_pools(rejected: list[BuildStats], catalog: ItemCatalog) -> list[Build
     return pools
 
 
-@dataclass(slots=True)
-class LoadoutBase:
-    """Feitiços e itens iniciais de TODAS as builds do campeão na rota."""
-    spells: Counter[str] = field(default_factory=Counter)
-    starters: Counter[str] = field(default_factory=Counter)
-
-
-def _loadout_bases(builds: list[BuildStats]) -> dict[tuple[int, str], LoadoutBase]:
-    bases: dict[tuple[int, str], LoadoutBase] = {}
-    for b in builds:
-        base = bases.setdefault((b.champion_id, b.role), LoadoutBase())
-        base.spells.update(b.spells)
-        base.starters.update(b.starters)
-    return bases
-
-
 def _loadout(games: Counter[str], wins: Counter[str], base: Counter[str], rare: float) -> Loadout | None:
     if not games:
         return None
@@ -259,7 +266,7 @@ def pick_sciences(
     # Cada partida da base tem 10 jogadores (menos os sem rota, raros).
     base_matches = max(sum(c.games for c in by_champion.values()) / 10, 1)
     merged = _merge_by_build(builds)
-    loadouts = _loadout_bases(merged)
+    bases = _role_bases(merged)
 
     accepted: list[tuple[BuildStats, bool]] = []  # (build, é a soma de um estilo)
     few_games: list[BuildStats] = []
@@ -267,10 +274,9 @@ def pick_sciences(
         champ = by_champion.get(build.champion_id)
         if champ is None or champ.sample < MIN_CHAMPION_GAMES:
             continue
-        strong = is_strong(build.games, build.wins)
-        if not _uncommon(build, champ, catalog, strong):
-            spells = _loadout(build.spells, build.spell_wins,
-                              loadouts[build.champion_id, build.role].spells, RARE_SPELLS_SHARE)
+        base = bases[build.champion_id, build.role]
+        if not _uncommon(build, champ, base, is_strong(build.games, build.wins)):
+            spells = _loadout(build.spells, build.spell_wins, base.spells, RARE_SPELLS_SHARE)
             # Itens do dia a dia com feitiços raros: outra ideia de jogo, se for forte.
             # A força é a das partidas COM os feitiços, não a da build toda.
             if not (spells and spells.unusual and is_strong(*spells.options[0][1:])):
@@ -293,7 +299,7 @@ def pick_sciences(
         if build.thirds:
             items.append(build.thirds.most_common(1)[0][0])
         skills = _typical_skills(build.skills)
-        base = loadouts[build.champion_id, build.role]
+        base = bases[build.champion_id, build.role]
         science = Science(
             champion_id=build.champion_id,
             role=build.role,

@@ -624,14 +624,34 @@ def test_build_forte_em_rota_secundaria_entra() -> None:
     assert pick_sciences([tanque], [base], PatchChanges(), CATALOG, names) == []
 
 
+def tank_top(games: int) -> BuildStats:
+    """O dia a dia do Malphite Top: é com isto que uma build de Top se compara."""
+    return BuildStats("16.23", MALPHITE, "TOP", (3068, 3075), games, games // 2)
+
+
 def test_build_forte_que_se_espalhou_continua_na_lista() -> None:
     names = {MALPHITE: "Malphite"}
-    base = baseline()
-    base.items.update({3089: 10, 3157: 12})  # 22% e 20% das partidas
     popular = BuildStats("16.23", MALPHITE, "TOP", (3089, 3157), 60, 42)
-    assert len(pick_sciences([popular], [base], PatchChanges(), CATALOG, names)) == 1
+    comum = tank_top(240)  # os itens AP estão em 20% das partidas da rota
+    assert len(pick_sciences([popular, comum], [baseline()], PatchChanges(), CATALOG, names)) == 1
     popular.wins = 31
-    assert pick_sciences([popular], [base], PatchChanges(), CATALOG, names) == []
+    assert pick_sciences([popular, comum], [baseline()], PatchChanges(), CATALOG, names) == []
+
+
+def test_o_que_se_faz_em_outra_rota_nao_conta() -> None:
+    """Ex.: Varus Bot de Suserano não torna comum, nem dá vitórias, ao Varus Top de Suserano."""
+    names = {MALPHITE: "Malphite"}
+    base = ChampionStats("16.23", MALPHITE, 1000, 500, Counter({"MIDDLE": 600, "TOP": 400}))
+    ap_no_mid = BuildStats("16.23", MALPHITE, "MIDDLE", (3089, 3157), 600, 400)
+    ap_no_top = BuildStats("16.23", MALPHITE, "TOP", (3089, 3157), 30, 16)
+    [s] = pick_sciences([ap_no_mid, ap_no_top, tank_top(370)], [base], PatchChanges(), CATALOG, names)
+    # No Mid, AP é o padrão; no Top, é raro. E a taxa é só a das partidas do Top.
+    assert (s.role, s.games, s.wins) == ("TOP", 30, 16)
+
+    # O contrário também: raro no campeão inteiro, mas padrão na rota.
+    base.roles = Counter({"MIDDLE": 200, "TOP": 800})
+    ap_no_mid = replace(ap_no_mid, games=200, wins=100)
+    assert pick_sciences([ap_no_mid, tank_top(800)], [base], PatchChanges(), CATALOG, names) == []
 
 
 def test_mesma_ideia_em_ordens_diferentes_conta_junto() -> None:
@@ -724,11 +744,12 @@ def test_catalogo_de_runas_monta_a_pagina() -> None:
 
 def test_trocar_so_um_item_da_build_principal_nao_e_ciencia() -> None:
     names = {MALPHITE: "Malphite"}
-    # 3068 (80%) é item principal; 3157 (8%) é só uma adaptação à partida.
+    # 3068 é item principal; 3157 é só uma adaptação à partida.
     adaptada = BuildStats("16.23", MALPHITE, "TOP", (3068, 3157), 40, 30)
     ap_top = BuildStats("16.23", MALPHITE, "TOP", (3089, 3157), 40, 30)
-    assert pick_sciences([adaptada], [baseline()], PatchChanges(), CATALOG, names) == []
-    assert len(pick_sciences([ap_top], [baseline()], PatchChanges(), CATALOG, names)) == 1
+    comum = tank_top(400)
+    assert pick_sciences([adaptada, comum], [baseline()], PatchChanges(), CATALOG, names) == []
+    assert len(pick_sciences([ap_top, comum], [baseline()], PatchChanges(), CATALOG, names)) == 1
 
 
 def test_base_zerada_pela_metade_nao_deixa_a_build_comum_parecer_rara() -> None:
@@ -740,15 +761,17 @@ def test_base_zerada_pela_metade_nao_deixa_a_build_comum_parecer_rara() -> None:
     assert pick_sciences([comum], [sem_base], PatchChanges(), CATALOG, {MALPHITE: "Malphite"}) == []
 
 
-def test_item_que_evolui_nao_conta_como_raro() -> None:
+def test_item_que_evolui_conta_pela_compra() -> None:
+    """O Manamune termina a partida como Muramana, mas a frequência é a das compras."""
     catalog = ItemCatalog.from_ddragon({
         **ITEMS,
         "3004": item("Manamune", 2900, ["Damage", "Mana"]),
         "3042": item("Muramana", 2900, ["Damage", "Mana"], specialRecipe=3004),
     })
+    names = {MALPHITE: "Malphite"}
     build = BuildStats("16.23", MALPHITE, "TOP", (3004, 3089), 40, 30)
-    assert catalog.evolves(3004) and not catalog.evolves(3089)
-    assert pick_sciences([build], [baseline()], PatchChanges(), catalog, {MALPHITE: "Malphite"}) == []
+    assert pick_sciences([build], [baseline()], PatchChanges(), catalog, names) == []  # todo mundo compra
+    assert len(pick_sciences([build, tank_top(400)], [baseline()], PatchChanges(), catalog, names)) == 1
 
 
 def test_bloco_de_builds_guarda_e_soma() -> None:
