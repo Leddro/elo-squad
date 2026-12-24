@@ -9,7 +9,8 @@ from typing import Any
 
 from app.ddragon import Champion, StaticData, champion_icon_url, item_icon_url
 from app.models import (
-    Item, Mastery, MatchResult, MatchSummary, QueueType, Ranked, RankedEntry, RiotId,
+    Item, Mastery, MatchDetail, MatchPlayer, MatchResult, MatchSummary, MatchTeam, QueueType, Ranked, RankedEntry,
+    RiotId,
 )
 
 QUEUE_SOLO = "RANKED_SOLO_5x5"
@@ -81,6 +82,14 @@ class ParticipantStats:
     items: tuple[int, ...]  # 7 posições (item0..item6), 0 = vazio
     win: bool
     placement: int          # Arena: 1 a 8. Outros modos: 0
+    # O que só o placar da partida mostra.
+    game_name: str = ""
+    tag_line: str = ""
+    team_id: int = 0        # 100 (azul) ou 200 (vermelho)
+    role: str = ""
+    level: int = 0
+    gold: int = 0
+    damage: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +133,13 @@ def _to_stats(p: dict[str, Any]) -> ParticipantStats:
         items=tuple(p[f"item{i}"] for i in range(7)),
         win=p["win"],
         placement=p.get("placement", 0),
+        game_name=p.get("riotIdGameName") or "",
+        tag_line=p.get("riotIdTagline") or "",
+        team_id=p.get("teamId", 0),
+        role=p.get("teamPosition") or "",
+        level=p.get("champLevel", 0),
+        gold=p.get("goldEarned", 0),
+        damage=p.get("totalDamageDealtToChampions", 0),
     )
 
 
@@ -132,12 +148,7 @@ def to_match_summary(record: MatchRecord, puuid: str, static: StaticData) -> Mat
     queue = _QUEUES.get(record.queue_id, "OTHER")
     champion = static.champions.get(me.champion_id)
     latest = static.latest
-    item_version = static.version_for_patch(record.game_version)
-
-    def item(item_id: int) -> Item | None:
-        if item_id == 0:
-            return None
-        return Item(item_id=item_id, icon_url=item_icon_url(item_version, item_id) if item_version else None)
+    items = _items(me, static.version_for_patch(record.game_version))
 
     return MatchSummary(
         match_id=record.match_id,
@@ -151,10 +162,62 @@ def to_match_summary(record: MatchRecord, puuid: str, static: StaticData) -> Mat
         deaths=me.deaths,
         assists=me.assists,
         cs=me.cs,
-        items=[item(i) for i in me.items[:6]],
-        trinket=item(me.items[6]),
+        items=items[:6],
+        trinket=items[6],
         duration_seconds=record.duration_seconds,
         played_at=record.ended_at,
+    )
+
+
+def _items(stats: ParticipantStats, version: str | None) -> list[Item | None]:
+    """As 7 posições do inventário (a última é o amuleto); None = vazia."""
+    return [
+        Item(item_id=i, icon_url=item_icon_url(version, i) if version else None) if i else None for i in stats.items
+    ]
+
+
+_ROLE_ORDER = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
+
+
+def to_match_detail(record: MatchRecord, puuid: str, static: StaticData) -> MatchDetail:
+    arena = _QUEUES.get(record.queue_id) == "ARENA"
+    item_version = static.version_for_patch(record.game_version)
+    groups: dict[int, list[tuple[str, ParticipantStats]]] = {}
+    for player_puuid, stats in record.participants.items():
+        # Na Arena o teamId não separa os times: quem jogou junto divide a colocação.
+        groups.setdefault(stats.placement if arena else stats.team_id, []).append((player_puuid, stats))
+
+    def player(player_puuid: str, p: ParticipantStats) -> MatchPlayer:
+        champion = static.champions.get(p.champion_id)
+        items = _items(p, item_version)
+        return MatchPlayer(
+            riot_id=RiotId(game_name=p.game_name, tag_line=p.tag_line) if p.game_name else None,
+            is_me=player_puuid == puuid,
+            champion_name=champion.name if champion else None,
+            champion_icon_url=(
+                champion_icon_url(static.latest, champion.image_id) if champion and static.latest else None
+            ),
+            role=p.role, level=p.level, kills=p.kills, deaths=p.deaths, assists=p.assists, cs=p.cs,
+            gold=p.gold, damage=p.damage, items=items[:6], trinket=items[6],
+        )
+
+    def team(placement: int, members: list[tuple[str, ParticipantStats]]) -> MatchTeam:
+        ordered = sorted(
+            members, key=lambda m: _ROLE_ORDER.index(m[1].role) if m[1].role in _ROLE_ORDER else len(_ROLE_ORDER),
+        )
+        return MatchTeam(
+            result=_result(record.remake, members[0][1].win),
+            placement=placement if arena and placement > 0 else None,
+            kills=sum(p.kills for _, p in members), gold=sum(p.gold for _, p in members),
+            players=[player(*m) for m in ordered],
+        )
+
+    def position(key: int) -> tuple[bool, int]:
+        # Na Arena, por colocação; nos outros modos, o time de quem foi buscado primeiro.
+        return (not arena and all(p != puuid for p, _ in groups[key]), key)
+
+    return MatchDetail(
+        match_id=record.match_id, teams=[team(key, groups[key]) for key in sorted(groups, key=position)],
     )
 
 

@@ -125,6 +125,39 @@ class MatchPage(CamelModel):
     next_start: int | None
 
 
+class MatchPlayer(CamelModel):
+    """Um dos jogadores da partida, para o placar."""
+    riot_id: RiotId | None  # None: a Riot não informou o nome (modo streamer)
+    is_me: bool  # o dono do PUUID buscado
+    champion_name: str | None
+    champion_icon_url: str | None
+    role: str  # "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY" ou "" (modo sem rotas)
+    level: int
+    kills: int
+    deaths: int
+    assists: int
+    cs: int
+    gold: int
+    damage: int  # a campeões
+    items: list[Item | None] = Field(min_length=6, max_length=6)
+    trinket: Item | None
+
+
+class MatchTeam(CamelModel):
+    result: MatchResult
+    placement: int | None  # só na Arena
+    kills: int
+    gold: int
+    players: list[MatchPlayer]  # por rota, de cima para baixo
+
+
+class MatchDetail(CamelModel):
+    """Resposta de GET /matches/{puuid}/{matchId}: o placar da partida."""
+    match_id: str
+    # O time de quem foi buscado primeiro; na Arena, por colocação.
+    teams: list[MatchTeam]
+
+
 class ErrorResponse(CamelModel):
     """Corpo de toda resposta de erro (4xx/5xx)."""
     code: ErrorCode

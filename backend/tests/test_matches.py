@@ -148,3 +148,52 @@ def test_count_fora_do_limite_e_rejeitado_sem_chamar_a_riot(
 
     assert response.status_code == 422  # validação do FastAPI (Query ge/le)
     assert riot.calls.total() == 0
+
+
+def test_placar_traz_os_times_com_o_de_quem_foi_buscado_primeiro(client: TestClient, riot: FakeRiot) -> None:
+    outro, eu = reversed(riot.matches["BR1_1024"]["info"]["participants"])
+    eu |= {"teamId": 200, "teamPosition": "JUNGLE", "riotIdGameName": "Fulano", "riotIdTagline": "BR1",
+           "champLevel": 16, "goldEarned": 12300, "totalDamageDealtToChampions": 24000}
+    outro |= {"teamId": 100, "teamPosition": "TOP", "riotIdGameName": "", "riotIdTagline": ""}
+    topo = {**eu, "puuid": "do-topo", "teamPosition": "TOP", "goldEarned": 700}
+    riot.matches["BR1_1024"]["info"]["participants"] = [outro, eu, topo]
+
+    body = client.get(f"/matches/{PUUID}/BR1_1024").json()
+
+    assert body["matchId"] == "BR1_1024"
+    [mine, other] = body["teams"]
+    assert (mine["result"], mine["kills"], mine["gold"]) == ("WIN", 14, 13000)
+    assert [(p["role"], p["isMe"]) for p in mine["players"]] == [("TOP", False), ("JUNGLE", True)]
+    me = mine["players"][1]
+    assert me["riotId"] == {"gameName": "Fulano", "tagLine": "BR1"}
+    assert (me["championName"], me["level"], me["gold"], me["damage"], me["cs"]) == ("Wukong", 16, 12300, 24000, 180)
+    assert len(me["items"]) == 6 and me["trinket"]["itemId"] == 3340
+    assert (other["result"], other["placement"]) == ("LOSS", None)
+    assert other["players"][0]["riotId"] is None  # a Riot escondeu o nome
+
+
+def test_placar_da_arena_agrupa_por_colocacao(client: TestClient, riot: FakeRiot) -> None:
+    info = riot.matches["BR1_1024"]["info"]
+    base = info["participants"][0]
+    info["queueId"] = 1700
+    info["participants"] = [
+        {**base, "puuid": puuid, "placement": placement, "teamId": 100}
+        for puuid, placement in ((PUUID, 3), ("a", 1), ("b", 3), ("c", 1))
+    ]
+
+    teams = client.get(f"/matches/{PUUID}/BR1_1024").json()["teams"]
+
+    assert [(t["placement"], len(t["players"])) for t in teams] == [(1, 2), (3, 2)]
+
+
+def test_placar_reaproveita_a_partida_do_historico(client: TestClient, riot: FakeRiot) -> None:
+    get_page(client, count=1)
+    client.get(f"/matches/{PUUID}/BR1_1024")
+    assert riot.calls["match"] == 1
+
+
+def test_placar_de_partida_que_nao_existe_ou_de_outra_pessoa(client: TestClient, riot: FakeRiot) -> None:
+    riot.match_overrides["BR1_1"] = httpx.Response(404)
+    assert client.get(f"/matches/{PUUID}/BR1_1").status_code == 404
+    assert client.get("/matches/quem/BR1_1024").status_code == 404
+    assert client.get(f"/matches/{PUUID}/..%2Fx").status_code in (404, 422)

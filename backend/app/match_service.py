@@ -15,7 +15,7 @@ from app.config import Settings
 from app.ddragon import DataDragon
 from app.errors import NotFoundError, RateLimitedError
 from app.mappers import MatchRecord
-from app.models import MatchPage
+from app.models import MatchDetail, MatchPage
 from app.riot_client import RiotClient
 
 logger = logging.getLogger(__name__)
@@ -60,6 +60,13 @@ class MatchService:
         # Veio menos do que o pedido → era a última página.
         next_start = start + len(ids) if len(ids) == count else None
         return MatchPage(matches=matches, next_start=next_start)
+
+    async def get_match(self, puuid: str, match_id: str) -> MatchDetail:
+        """O placar de uma partida do histórico: quase sempre já está no cache."""
+        record, static = await asyncio.gather(self._load_match(match_id), self._ddragon.load())
+        if record is None or puuid not in record.participants:
+            raise NotFoundError(f"partida {match_id} não encontrada")
+        return mappers.to_match_detail(record, puuid, static)
 
     async def _load_match(self, match_id: str) -> MatchRecord | None:
         try:
