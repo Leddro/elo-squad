@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../../../sciences/domain/entities/science.dart';
 import '../../../summoner/domain/entities/ranked.dart';
 import '../../../summoner/domain/entities/riot_id.dart';
 
@@ -146,6 +147,8 @@ abstract class RankingEntry with _$RankingEntry {
 /// Uma vitória com Ciência que valeu pontos extras.
 @freezed
 abstract class ScienceWin with _$ScienceWin {
+  const ScienceWin._();
+
   const factory ScienceWin({
     required String matchId,
     required DateTime playedAt,
@@ -153,5 +156,27 @@ abstract class ScienceWin with _$ScienceWin {
     required String title,
     required String tier,
     required int bonus,
+
+    /// Id da Ciência publicada; null nos registros até 2026-12-24.
+    String? scienceId,
+    String? championIconUrl,
+
+    /// Itens completos comprados na partida, em ordem (sem as botas).
+    @Default([]) List<ScienceItem> items,
+    ScienceItem? boots,
   }) = _ScienceWin;
+
+  /// A Ciência jogada, se ainda estiver na lista. Registro antigo não tem o
+  /// id: vale o título, que não se repete na mesma publicação.
+  ScienceBuild? scienceIn(SciencesBoard? board) => board?.builds
+      .where((b) => scienceId == null ? b.title == title : b.id == scienceId)
+      .firstOrNull;
+
+  /// A foto do campeão; em registro antigo, a de qualquer Ciência dele.
+  String? iconUrlIn(SciencesBoard? board) =>
+      championIconUrl ??
+      board?.builds
+          .where((b) => b.championName == championName)
+          .firstOrNull
+          ?.championIconUrl;
 }

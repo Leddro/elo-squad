@@ -3,6 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 import '../../../../core/network/json.dart';
 // Sem `show`: o código gerado também usa os $...CopyWith desses DTOs.
+import '../../../sciences/data/models/science_dtos.dart';
 import '../../../summoner/data/models/summoner_profile_dto.dart';
 import '../../domain/entities/squad_ranking.dart';
 
@@ -224,6 +225,10 @@ abstract class ScienceWinDto with _$ScienceWinDto {
     required String title,
     required String tier,
     required int bonus,
+    String? scienceId,
+    String? championIconUrl,
+    @Default([]) List<ScienceItemDto> items,
+    ScienceItemDto? boots,
   }) = _ScienceWinDto;
 
   factory ScienceWinDto.fromJson(Json json) => _$ScienceWinDtoFromJson(json);
@@ -235,5 +240,9 @@ abstract class ScienceWinDto with _$ScienceWinDto {
     title: title,
     tier: tier,
     bonus: bonus,
+    scienceId: scienceId,
+    championIconUrl: championIconUrl,
+    items: [for (final i in items) i.toEntity()],
+    boots: boots?.toEntity(),
   );
 }
