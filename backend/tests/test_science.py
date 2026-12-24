@@ -18,7 +18,7 @@ from app.science.packing import merge_builds, pack, unpack
 from app.science.patch_diff import PatchChanges, diff_champions, diff_items
 from app.science.riot import MAX_RETRIES, RateLimiter, ScienceRiot
 from app.science.scoring import (
-    MAX_SCIENCES, ROLE_SLOTS, Loadout, Science, assign_tiers, is_strong, max_order, pick_sciences, wilson_lower_bound,
+    MAX_PER_ROLE, ROLE_SLOTS, Loadout, Science, assign_tiers, is_strong, max_order, pick_sciences, wilson_lower_bound,
 )
 from app.science.store import Monochamp
 from fake_science_store import InMemoryScienceStore
@@ -43,6 +43,9 @@ ITEMS: dict[str, Any] = {
     "3031": item("Gume do Infinito", 3450, ["CriticalStrike", "Damage"]),
     "3068": item("Égide de Fogo Solar", 2700, ["Health", "Armor"]),
     "3075": item("Armadura de Espinhos", 2450, ["Armor", "Health"]),
+    "3046": item("Dançarina Fantasma", 2650, ["CriticalStrike", "AttackSpeed"]),
+    "3143": item("Presságio de Randuin", 2700, ["Armor", "Health"]),
+    "3742": item("Couraça do Defunto", 2900, ["Armor", "Health"]),
     "2003": item("Poção de Vida", 50, ["Consumable"], depth=1),
 }
 CATALOG = ItemCatalog.from_ddragon(ITEMS)
@@ -185,7 +188,7 @@ def ap_mid(games: int, wins: int, core: tuple[int, int] = (3089, 3157)) -> Build
 
 def test_ciencia_e_a_build_incomum_que_ganha() -> None:
     comum = BuildStats("16.23", MALPHITE, "TOP", (3068, 3075), 40, 30)
-    sciences = pick_sciences([ap_mid(12, 9), comum], [baseline()], PatchChanges(), CATALOG,
+    sciences = pick_sciences([ap_mid(24, 18), comum], [baseline()], PatchChanges(), CATALOG,
                              {MALPHITE: "Malphite"})
 
     assert [s.title for s in sciences] == ["Malphite AP no Mid"]  # a build comum fica de fora
@@ -194,7 +197,7 @@ def test_ciencia_e_a_build_incomum_que_ganha() -> None:
 
 
 def test_tres_itens_principais_sem_botas_e_a_sugestao_do_resto() -> None:
-    build = ap_mid(12, 9)
+    build = ap_mid(24, 18)
     build.thirds = Counter({6653: 4, 3068: 3, 3075: 3})  # 3º dividido: vale o mais comprado
     build.later = [Counter({3031: 6, 3068: 2}), Counter({3031: 3, 3075: 2, 6653: 1}), Counter()]
     [s] = pick_sciences([build], [baseline()], PatchChanges(), CATALOG, {MALPHITE: "Malphite"})
@@ -205,7 +208,7 @@ def test_tres_itens_principais_sem_botas_e_a_sugestao_do_resto() -> None:
 
 
 def test_sem_terceiro_item_nao_ha_sugestao() -> None:
-    build = ap_mid(12, 9)
+    build = ap_mid(24, 18)
     build.thirds = Counter()
     build.later[0][3031] = 5
     [s] = pick_sciences([build], [baseline()], PatchChanges(), CATALOG, {MALPHITE: "Malphite"})
@@ -214,28 +217,28 @@ def test_sem_terceiro_item_nao_ha_sugestao() -> None:
 
 def test_poucas_partidas_sem_especialista_nao_entra() -> None:
     names = {MALPHITE: "Malphite"}
-    assert pick_sciences([ap_mid(5, 5)], [baseline()], PatchChanges(), CATALOG, names) == []
+    assert pick_sciences([ap_mid(19, 12)], [baseline()], PatchChanges(), CATALOG, names) == []
 
 
 def test_build_que_perde_entra_so_muda_o_tier() -> None:
-    builds = [ap_mid(20, 5), ap_mid(20, 15, core=(6653, 3157))]
-    sciences = pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, {MALPHITE: "Malphite"})
+    critico = ap_mid(20, 15, core=(3031, 3046))
+    critico.thirds = Counter()
+    sciences = pick_sciences([ap_mid(20, 5), critico], [baseline()], PatchChanges(), CATALOG, {MALPHITE: "Malphite"})
 
     assert [s.wins for s in sciences] == [15, 5]
     assert sciences[-1].tier == "D"
-    assert len({s.title for s in sciences}) == 2
 
 
 def test_especialista_ajuda_a_entrar_mas_a_taxa_e_de_todas_as_partidas() -> None:
     names = {MALPHITE: "Malphite"}
-    build = ap_mid(6, 4)  # menos de 8 partidas: entra pelo especialista
-    build.players = Counter({"especialista": 4, "curioso": 2})
-    build.player_wins = Counter({"especialista": 4})
+    build = ap_mid(12, 7)  # poucas partidas: entra pelo especialista
+    build.players = Counter({"especialista": 8, "curioso": 2, "outro": 2})
+    build.player_wins = Counter({"especialista": 6, "outro": 1})
 
     [science] = pick_sciences([build], [baseline()], PatchChanges(), CATALOG, names)
 
-    assert (science.games, science.wins, science.win_rate_basis) == (6, 4, "build")
-    build.players = Counter({"a": 3, "b": 3})
+    assert (science.games, science.wins, science.win_rate_basis) == (12, 7, "build")
+    build.players = Counter({"a": 3, "b": 3, "c": 3, "d": 3})
     assert pick_sciences([build], [baseline()], PatchChanges(), CATALOG, names) == []
 
 
@@ -249,11 +252,11 @@ def test_so_ciencias_de_verdade_sem_completar_a_lista() -> None:
     names = {MALPHITE: "Malphite"}
     comum = BuildStats("16.23", MALPHITE, "TOP", (3068, 3075), 40, 30)
     poucas = ap_mid(5, 5, core=(6653, 3157))
-    builds = [ap_mid(12, 9), comum, poucas]
+    builds = [ap_mid(24, 18), comum, poucas]
 
     [science] = pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, names)
 
-    assert science.items[:2] == [3089, 3157] and science.games == 12
+    assert science.items[:2] == [3089, 3157] and science.games == 24
     assert (science.source, science.win_rate_basis) == (None, "build")
 
 
@@ -425,9 +428,9 @@ def collect(
 
 def test_coleta_encontra_o_monochamp_grava_e_publica() -> None:
     store = InMemoryScienceStore()
-    # Dados de dias anteriores: a base do Malphite (top, tanque) e 4 partidas da build.
+    # Dados de dias anteriores: a base do Malphite (top, tanque) e 15 partidas da build.
     store.champions["16.23_54"] = baseline()
-    store.builds["seed"] = ap_mid(4, 3)
+    store.builds["seed"] = ap_mid(15, 9)
 
     report = collect(store)
 
@@ -447,7 +450,7 @@ def test_coleta_encontra_o_monochamp_grava_e_publica() -> None:
     assert build["championIconUrl"].endswith("/img/champion/Malphite.png")
     assert build["id"] == f"{MALPHITE}_MIDDLE_3089_3157"
     assert build["keystone"]["name"] == "Cometa Arcano"
-    # As 4 sementes antigas não têm feitiços nem itens iniciais.
+    # As 15 sementes antigas não têm feitiços nem itens iniciais.
     assert build["spells"]["games"] == 5 and build["spells"]["unusual"] is False
     [spells] = build["spells"]["options"]
     assert [s["name"] for s in spells["items"]] == ["Flash", "Teleporte"] and spells["wins"] == 5
@@ -455,7 +458,7 @@ def test_coleta_encontra_o_monochamp_grava_e_publica() -> None:
     [starters] = build["starters"]["options"]  # as compras do teste cabem todas na janela da base
     assert {"name": "Poção de Vida", "count": 1}.items() <= starters["items"][-1].items()
     runes = build["runes"]
-    assert runes["games"] == 5  # as 4 sementes antigas não tinham a página
+    assert runes["games"] == 5  # as 15 sementes antigas não tinham a página
     assert runes["primaryStyle"]["name"] == "Feitiçaria"
     assert [r["name"] for r in runes["primary"]] == ["Cometa Arcano", "Faixa de Fluxo de Mana", "Transcendência",
                                                      "Chamuscar"]
@@ -583,7 +586,7 @@ def test_troca_de_chave_refaz_a_lista_de_monochamps() -> None:
 def test_chave_recusada_para_mas_publica_o_que_tem() -> None:
     store = InMemoryScienceStore()
     store.champions["16.23_54"] = baseline()
-    store.builds["seed"] = ap_mid(12, 9)
+    store.builds["seed"] = ap_mid(24, 18)
 
     report = collect(store, key_ok=False)
 
@@ -654,7 +657,7 @@ def test_item_inicial_vendido_na_base_nao_conta() -> None:
 
 
 def test_feiticos_raros_na_rota_sao_marcados() -> None:
-    build = ap_mid(12, 9)
+    build = ap_mid(24, 18)
     build.spells, build.spell_wins = Counter({"4-21": 9, "4-12": 3}), Counter({"4-21": 7, "4-12": 2})
     comum = BuildStats("16.23", MALPHITE, "MIDDLE", (3068, 3075), 200, 100, spells=Counter({"4-12": 200}))
     [s] = pick_sciences([build, comum], [baseline(mid=60)], PatchChanges(), CATALOG, {MALPHITE: "Malphite"})
@@ -665,15 +668,15 @@ def test_feiticos_raros_na_rota_sao_marcados() -> None:
 def test_build_do_dia_a_dia_com_feiticos_raros_entra_se_for_forte() -> None:
     names = {MALPHITE: "Malphite"}
     comum = BuildStats("16.23", MALPHITE, "TOP", (3068, 3075), 900, 450, spells=Counter({"4-12": 900}))
-    rara = BuildStats("16.23", MALPHITE, "TOP", (3075, 3068), 40, 30,
+    rara = BuildStats("16.23", MALPHITE, "TOP", (3075, 3143), 40, 30,
                       spells=Counter({"4-11": 40}), spell_wins=Counter({"4-11": 30}))
     [s] = pick_sciences([comum, rara], [baseline()], PatchChanges(), CATALOG, names)
-    assert s.items == [3075, 3068] and s.spells is not None and s.spells.unusual
+    assert s.items == [3075, 3143] and s.spells is not None and s.spells.unusual
     rara.spell_wins = Counter({"4-11": 20})  # com esses feitiços, ganha só metade
     assert pick_sciences([comum, rara], [baseline()], PatchChanges(), CATALOG, names) == []
 
 
-# ---------- Builds fortes fora do meta ----------
+# ---------- O que é ideia nova e o que é a build de sempre ----------
 
 def test_forte_pede_amostra_e_folga() -> None:
     assert is_strong(20, 15) and is_strong(150, 87)
@@ -681,62 +684,78 @@ def test_forte_pede_amostra_e_folga() -> None:
     assert not is_strong(150, 78)  # 52%: pode ser sorte
 
 
-def test_build_forte_em_rota_secundaria_entra() -> None:
-    """Ex.: Sion na selva de tanque: os itens são os de sempre e a rota já passou dos 15%."""
-    names = {MALPHITE: "Malphite"}
-    base = baseline(top=78, mid=22)
-    tanque = BuildStats("16.23", MALPHITE, "MIDDLE", (3068, 3075), 60, 40)
-    [s] = pick_sciences([tanque], [base], PatchChanges(), CATALOG, names)
-    assert s.title == "Malphite Tanque no Mid"
-    tanque.wins = 31  # 52%: rota secundária comum
-    assert pick_sciences([tanque], [base], PatchChanges(), CATALOG, names) == []
-
-
 def tank_top(games: int) -> BuildStats:
     """O dia a dia do Malphite Top: é com isto que uma build de Top se compara."""
     return BuildStats("16.23", MALPHITE, "TOP", (3068, 3075), games, games // 2)
 
 
-def test_build_forte_que_se_espalhou_continua_na_lista() -> None:
+def test_mesmos_itens_em_outra_ordem_sao_a_mesma_build() -> None:
     names = {MALPHITE: "Malphite"}
-    popular = BuildStats("16.23", MALPHITE, "TOP", (3089, 3157), 60, 42)
-    comum = tank_top(240)  # os itens AP estão em 20% das partidas da rota
-    assert len(pick_sciences([popular, comum], [baseline()], PatchChanges(), CATALOG, names)) == 1
-    popular.wins = 31
-    assert pick_sciences([popular, comum], [baseline()], PatchChanges(), CATALOG, names) == []
+    # O dia a dia ao contrário não é Ciência, nem ganhando muito.
+    trocada = BuildStats("16.23", MALPHITE, "TOP", (3075, 3068), 40, 32)
+    assert pick_sciences([tank_top(400), trocada], [baseline()], PatchChanges(), CATALOG, names) == []
+
+    # E uma Ciência comprada nas duas ordens é uma só, na ordem mais jogada.
+    [s] = pick_sciences([ap_mid(15, 9), ap_mid(10, 7, core=(3157, 3089))], [baseline()], PatchChanges(), CATALOG, names)
+    assert (s.items[:2], s.games, s.wins, s.win_rate_basis) == ([3089, 3157], 25, 16, "build")
+
+
+def test_na_rota_de_sempre_so_entra_estilo_diferente() -> None:
+    names = {MALPHITE: "Malphite"}
+    comum = tank_top(400)
+    ap = BuildStats("16.23", MALPHITE, "TOP", (3089, 3157), 40, 20)
+    # Itens que ele quase não faz, mas o Malphite continua sendo o tanque de sempre.
+    variacao = BuildStats("16.23", MALPHITE, "TOP", (3143, 3742), 30, 24)
+    [s] = pick_sciences([comum, ap, variacao], [baseline()], PatchChanges(), CATALOG, names)
+    assert s.title == "Malphite AP"
+
+    ap.games, ap.wins = 100, 70  # um quinto das partidas: já é uma build de sempre
+    assert pick_sciences([comum, ap, variacao], [baseline()], PatchChanges(), CATALOG, names) == []
+
+
+def test_fora_da_rota_a_build_de_sempre_so_entra_se_for_forte() -> None:
+    """Ex.: o Varus Top com a build do Varus Bot. Trocar de rota, sozinho, não é novidade."""
+    names = {MALPHITE: "Malphite"}
+    tanque_no_mid = BuildStats("16.23", MALPHITE, "MIDDLE", (3068, 3075), 76, 38)
+    um_de_sempre = ap_mid(40, 22, core=(3089, 3075))
+    ap_no_mid = ap_mid(30, 13)  # itens que ele não faz no Top: entra mesmo perdendo
+    builds = [tank_top(400), tanque_no_mid, um_de_sempre, ap_no_mid]
+    [s] = pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, names)
+    assert (s.title, s.games) == ("Malphite AP no Mid", 30)
+
+    tanque_no_mid.wins = 50
+    titles = {s.title for s in pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, names)}
+    assert titles == {"Malphite AP no Mid", "Malphite Tanque no Mid"}
 
 
 def test_o_que_se_faz_em_outra_rota_nao_conta() -> None:
-    """Ex.: Varus Bot de Suserano não torna comum, nem dá vitórias, ao Varus Top de Suserano."""
+    """Ex.: o Varus Bot não torna comum, nem dá vitórias, a uma build do Varus Top."""
     names = {MALPHITE: "Malphite"}
     base = ChampionStats("16.23", MALPHITE, 1000, 500, Counter({"MIDDLE": 600, "TOP": 400}))
     ap_no_mid = BuildStats("16.23", MALPHITE, "MIDDLE", (3089, 3157), 600, 400)
     ap_no_top = BuildStats("16.23", MALPHITE, "TOP", (3089, 3157), 30, 16)
     [s] = pick_sciences([ap_no_mid, ap_no_top, tank_top(370)], [base], PatchChanges(), CATALOG, names)
-    # No Mid, AP é o padrão; no Top, é raro. E a taxa é só a das partidas do Top.
+    # As duas rotas são dele. No Mid, AP é o padrão; no Top, é raro. E a taxa é só a das partidas do Top.
     assert (s.role, s.games, s.wins) == ("TOP", 30, 16)
 
-    # O contrário também: raro no campeão inteiro, mas padrão na rota.
-    base.roles = Counter({"MIDDLE": 200, "TOP": 800})
-    ap_no_mid = replace(ap_no_mid, games=200, wins=100)
-    assert pick_sciences([ap_no_mid, tank_top(800)], [base], PatchChanges(), CATALOG, names) == []
 
-
-def test_mesma_ideia_em_ordens_diferentes_conta_junto() -> None:
+def test_mesma_ideia_em_builds_diferentes_conta_junto() -> None:
     names = {MALPHITE: "Malphite"}
-    ordens = [ap_mid(5, 4), ap_mid(4, 3, core=(3157, 3089)), ap_mid(4, 2, core=(6653, 3089))]
-    ordens[1].thirds = Counter({3068: 4})
-    [s] = pick_sciences(ordens, [baseline()], PatchChanges(), CATALOG, names)
-    assert (s.games, s.wins, s.win_rate_basis) == (13, 9, "style")
-    assert s.items == [3089, 3157, 6653]  # a sequência é a da ordem mais jogada
+    builds = [ap_mid(9, 7), ap_mid(8, 5, core=(6653, 3157)), ap_mid(8, 4, core=(6653, 3089))]
+    builds[1].thirds = Counter({3068: 8})
+    [s] = pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, names)
+    assert (s.games, s.wins, s.win_rate_basis) == (25, 16, "style")
+    assert s.items == [3089, 3157, 6653]  # a sequência é a da build mais jogada
 
-    perdendo = [ap_mid(5, 1), ap_mid(4, 1, core=(3157, 3089)), ap_mid(4, 2, core=(6653, 3089))]
+    perdendo = [ap_mid(9, 3), ap_mid(8, 3, core=(6653, 3157)), ap_mid(8, 4, core=(6653, 3089))]
     assert pick_sciences(perdendo, [baseline()], PatchChanges(), CATALOG, names) == []
 
 
+# ---------- Quem fica com as vagas ----------
+
 def test_quando_nao_cabem_todas_a_forte_passa_na_frente_dos_especialistas() -> None:
     builds, bases = [], []
-    for champion_id in range(1, MAX_SCIENCES + 1):  # lotação só com builds de especialistas
+    for champion_id in range(1, ROLE_SLOTS + 1):  # lotação só com builds de especialistas
         b = replace(ap_mid(30, 12), champion_id=champion_id)
         b.players, b.player_wins = Counter({"mono": 30}), Counter({"mono": 12})
         builds.append(b)
@@ -746,72 +765,40 @@ def test_quando_nao_cabem_todas_a_forte_passa_na_frente_dos_especialistas() -> N
     bases.append(replace(baseline(), champion_id=999))
 
     sciences = pick_sciences(builds, bases, PatchChanges(), CATALOG, {})
-    assert len(sciences) == MAX_SCIENCES
+    assert len(sciences) == ROLE_SLOTS
     assert sciences[0].champion_id == 999
 
 
-def test_cada_rota_tem_as_suas_vagas() -> None:
-    """Ex.: Varus Top de Suserano não disputa vaga com as builds do Varus Bot."""
-    base = ChampionStats("16.23", MALPHITE, 1000, 500, Counter({"TOP": 860, "MIDDLE": 70, "JUNGLE": 70}))
-    outra_rota = [replace(ap_mid(100 + n, 50, core=core), role="JUNGLE")
-                  for n, core in enumerate([(3089, 3157), (3068, 3075), (3031, 3075)])]
-    sciences = pick_sciences([*outra_rota, ap_mid(63, 34)], [base], PatchChanges(), CATALOG, {})
-    assert Counter(s.role for s in sciences) == {"JUNGLE": 3, "MIDDLE": 1}
-
-
 def test_rota_cheia_nao_toma_as_vagas_das_outras() -> None:
-    """Ex.: o Mid tem muito mais builds e mais partidas; a Camille Suporte aparece assim mesmo."""
+    """Ex.: o Mid tem muito mais builds e mais partidas; o Suporte aparece assim mesmo."""
     builds, bases = [], []
-    for champion_id in range(1, MAX_SCIENCES + 51):
+    for champion_id in range(1, ROLE_SLOTS + 11):
         builds.append(replace(ap_mid(60, 30), champion_id=champion_id))
         bases.append(replace(baseline(), champion_id=champion_id))
-    for champion_id in range(1001, 1011):
-        builds.append(replace(ap_mid(9, 4), champion_id=champion_id, role="UTILITY"))
+    for champion_id in range(1001, 1006):
+        builds.append(replace(ap_mid(20, 9), champion_id=champion_id, role="UTILITY"))
         bases.append(ChampionStats("16.23", champion_id, 100, 50, Counter({"TOP": 92, "UTILITY": 8})))
     sciences = pick_sciences(builds, bases, PatchChanges(), CATALOG, {})
-    # O que as outras rotas não usam volta para o Mid.
-    assert Counter(s.role for s in sciences) == {"UTILITY": 10, "MIDDLE": MAX_SCIENCES - 10}
+    # E o Suporte não é completado: só tem 5 ideias novas.
+    assert Counter(s.role for s in sciences) == {"UTILITY": 5, "MIDDLE": ROLE_SLOTS}
 
 
-def test_na_mesma_rota_a_ideia_nova_vem_antes_da_variacao_e_da_repetida() -> None:
-    catalog = ItemCatalog.from_ddragon({
-        **ITEMS,
-        "3742": item("Couraça do Defunto", 2900, ["Armor", "Health"]),
-        "3143": item("Presságio de Randuin", 2700, ["Armor", "Health"]),
-    })
-    padrao = ChampionStats("16.23", 1, 1000, 500, Counter({"UTILITY": 1000}))
-    comum = BuildStats("16.23", 1, "UTILITY", (3068, 3075), 900, 450)
-    variacao = BuildStats("16.23", 1, "UTILITY", (3742, 3143), 90, 45)  # o tanque de sempre, com itens raros
-    outro_estilo = BuildStats("16.23", 1, "UTILITY", (3089, 3157), 10, 5)
-    com_vaga = pick_sciences([comum, variacao, outro_estilo], [padrao], PatchChanges(), catalog, {})
-    assert {s.items[0] for s in com_vaga} == {3742, 3089}  # sobrando lugar, entram as duas
-
-    lotacao, bases = [], [padrao]
-    for champion_id in range(2, ROLE_SLOTS + 1):  # deslocados: uma ideia de cada, e a mesma em outra ordem
-        lotacao += [replace(ap_mid(30, 15, core=core), champion_id=champion_id, role="UTILITY")
-                    for core in [(3089, 3157), (3157, 3089)]]
-        bases.append(ChampionStats("16.23", champion_id, 1000, 500, Counter({"TOP": 950, "UTILITY": 50})))
-    # As outras rotas também estão cheias: não sobra vaga.
-    for n, role in enumerate(["TOP", "JUNGLE", "MIDDLE", "BOTTOM"]):
-        for champion_id in range(1000 * (n + 1), 1000 * (n + 1) + ROLE_SLOTS):
-            lotacao.append(replace(ap_mid(40, 20), champion_id=champion_id, role=role))
-            bases.append(ChampionStats("16.23", champion_id, 1000, 500, Counter({"UTILITY": 950, role: 50})))
-
-    sciences = pick_sciences([comum, variacao, outro_estilo, *lotacao], bases, PatchChanges(), catalog, {})
-    suporte = [s for s in sciences if s.role == "UTILITY"]
-    assert len(sciences) == MAX_SCIENCES and len(suporte) == ROLE_SLOTS
-    assert {s.champion_id for s in suporte} == set(range(1, ROLE_SLOTS + 1))  # um de cada antes de repetir
-    [dele] = [s for s in suporte if s.champion_id == 1]
-    assert dele.items[:2] == [3089, 3157]
+def test_cada_ideia_aparece_uma_vez_e_o_campeao_nao_toma_a_rota() -> None:
+    builds = [ap_mid(63, 34), ap_mid(40, 20, core=(3089, 6653)),  # duas builds, a mesma ideia (AP)
+              ap_mid(50, 25, core=(3031, 3046)), ap_mid(30, 15, core=(3068, 3075))]
+    for b in builds:
+        b.thirds = Counter()
+    sciences = pick_sciences(builds, [baseline()], PatchChanges(), CATALOG, {MALPHITE: "Malphite"})
+    assert len(sciences) == MAX_PER_ROLE
+    assert {(s.title, s.games) for s in sciences} == {("Malphite AP no Mid", 63), ("Malphite Crítico no Mid", 50)}
 
 
 def test_muita_gente_jogando_vale_mais_que_poucas_partidas_de_uma_pessoa() -> None:
-    base = baseline()
-    uma_pessoa = [replace(ap_mid(7, 2, core=core), players=Counter({"mono": 5}), player_wins=Counter({"mono": 2}))
-                  for core in [(3157, 3089), (3157, 6653)]]
+    uma_pessoa = replace(ap_mid(12, 4, core=(3157, 6653)), players=Counter({"mono": 12}))
+    uma_pessoa.player_wins = Counter({"mono": 4})
     moda = replace(ap_mid(63, 34), players=Counter({f"p{i}": 1 for i in range(63)}))
-    sciences = pick_sciences([*uma_pessoa, moda], [base], PatchChanges(), CATALOG, {})
-    assert (63, 34) in {(s.games, s.wins) for s in sciences}  # até 2 do mesmo estilo
+    [s] = pick_sciences([uma_pessoa, moda], [baseline()], PatchChanges(), CATALOG, {})
+    assert (s.games, s.wins) == (63, 34)
 
 
 def test_melhoria_do_ornn_nao_tira_o_item_da_lista() -> None:
