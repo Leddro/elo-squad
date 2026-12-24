@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../../../core/network/json.dart';
+import '../models/match_detail_dto.dart';
 import '../models/match_page_dto.dart';
 
 /// Quantas partidas por página. Cada partida custa uma chamada do proxy à
@@ -24,5 +25,12 @@ final class MatchRemoteDataSource {
       queryParameters: {'start': start, 'count': count},
     );
     return MatchPageDto.fromJson(response.data!);
+  }
+
+  Future<MatchDetailDto> fetchDetail(String puuid, String matchId) async {
+    final response = await _dio.get<Json>(
+      '/matches/${Uri.encodeComponent(puuid)}/${Uri.encodeComponent(matchId)}',
+    );
+    return MatchDetailDto.fromJson(response.data!);
   }
 }

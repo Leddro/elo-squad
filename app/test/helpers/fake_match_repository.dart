@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:elo_squad/core/error/failure.dart';
+import 'package:elo_squad/features/matches/domain/entities/match_detail.dart';
 import 'package:elo_squad/features/matches/domain/entities/match_history.dart';
 import 'package:elo_squad/features/matches/domain/repositories/match_repository.dart';
 
@@ -52,5 +54,15 @@ class FakeMatchRepository implements MatchRepository {
   Future<void> loadMore(String puuid) {
     loadMoreCalls++;
     return onLoadMore();
+  }
+
+  /// O placar de cada partida, por id. Sem ele: não encontrada.
+  final details = <String, MatchDetail>{};
+  Object? detailError;
+
+  @override
+  Future<MatchDetail> detail(String puuid, String matchId) async {
+    if (detailError case final error?) throw error;
+    return details[matchId] ?? (throw const NotFoundFailure());
   }
 }

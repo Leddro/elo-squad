@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/presentation/failure_messages.dart';
 import '../../../../core/presentation/formatters.dart';
 import '../../../../core/presentation/widgets/hextech_decor.dart';
+import '../../../../core/router/app_router.dart';
 import '../../domain/entities/match_history.dart';
 import '../providers/match_history_providers.dart';
 import 'match_tile.dart';
@@ -116,7 +118,16 @@ class MatchHistorySliver extends ConsumerWidget {
         SliverList.builder(
           itemCount: matches.length + 1,
           itemBuilder: (context, index) => index < matches.length
-              ? MatchTile(match: matches[index])
+              ? MatchTile(
+                  match: matches[index],
+                  onTap: () => context.pushNamed(
+                    Routes.match,
+                    pathParameters: {
+                      'puuid': puuid,
+                      'matchId': matches[index].matchId,
+                    },
+                  ),
+                )
               : _footer(ref, history, loadMore),
         ),
     ];
