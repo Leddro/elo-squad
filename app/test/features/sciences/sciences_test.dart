@@ -260,8 +260,9 @@ void main() {
   testWidgets('feitiços e itens iniciais no card e na build', (tester) async {
     final malphite =
         science('Malphite AP no Mid', 'Malphite', ScienceRole.middle).copyWith(
+          games: 60,
           spells: Loadout(
-            games: 10,
+            games: 40,
             unusual: true,
             options: [
               LoadoutOption(
@@ -269,16 +270,16 @@ void main() {
                   LoadoutPiece(item: item(4, 'Flash')),
                   LoadoutPiece(item: item(21, 'Barreira')),
                 ],
-                games: 7,
-                wins: 5,
+                games: 28,
+                wins: 20,
               ),
               LoadoutOption(
                 pieces: [
                   LoadoutPiece(item: item(4, 'Flash')),
                   LoadoutPiece(item: item(12, 'Teleporte')),
                 ],
-                games: 3,
-                wins: 1,
+                games: 12,
+                wins: 4,
               ),
             ],
           ),
@@ -320,8 +321,13 @@ void main() {
     expect(find.text('Flash + Barreira'), findsOneWidget);
     expect(find.text('70% das partidas · 71% de vitória'), findsOneWidget);
     expect(find.byTooltip('Teleporte'), findsOneWidget);
-    expect(find.text('30% das partidas · 33% de vitória'), findsOneWidget);
+    expect(find.text('60 partidas com esta build'), findsOneWidget);
+    // Só 12 partidas: a taxa de vitória seria ruído.
+    expect(find.text('30% das partidas'), findsOneWidget);
+    expect(find.text('Dado de 40 das 60 partidas da build.'), findsOneWidget);
     expect(find.text('Anel de Doran + Poção de Vida ×2'), findsOneWidget);
+    expect(find.text('100% das partidas'), findsOneWidget);
+    expect(find.text('Dado de 10 das 60 partidas da build.'), findsOneWidget);
   });
 
   testWidgets('build sem o resto ainda: explica', (tester) async {
@@ -330,7 +336,10 @@ void main() {
     await pumpFrames(tester);
 
     expect(find.textContaining('Estes 2 valem para o bônus'), findsOneWidget);
-    expect(find.textContaining('passam do 2º item'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('passam do 2º item'),
+      200,
+    );
   });
 
   testWidgets('sem a página completa: mostra a runa principal e explica', (

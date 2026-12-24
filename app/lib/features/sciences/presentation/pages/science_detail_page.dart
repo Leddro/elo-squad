@@ -156,6 +156,14 @@ class _Hero extends StatelessWidget {
             const HextechRule(height: 10),
             const SizedBox(height: 12),
             ScienceRates(science: science),
+            if (science.games > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                ScienceRates.sampleOf(science),
+                style: text.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+            ],
           ],
         ),
       ),
@@ -201,22 +209,44 @@ class _Opening extends StatelessWidget {
     spacing: 16,
     children: [
       if (science.spells case final spells?)
-        _LoadoutSection(title: 'Feitiços', loadout: spells),
+        _LoadoutSection(
+          title: 'Feitiços',
+          loadout: spells,
+          buildGames: science.games,
+        ),
       if (science.starters case final starters?)
-        _LoadoutSection(title: 'Itens iniciais', loadout: starters),
+        _LoadoutSection(
+          title: 'Itens iniciais',
+          loadout: starters,
+          buildGames: science.games,
+        ),
     ],
   );
 }
 
 class _LoadoutSection extends StatelessWidget {
-  const _LoadoutSection({required this.title, required this.loadout});
+  const _LoadoutSection({
+    required this.title,
+    required this.loadout,
+    required this.buildGames,
+  });
+
+  /// Com menos partidas que isto, a taxa de vitória é ruído (3 de 8 = 38%) e
+  /// contradiz a da build, que soma todas.
+  static const _minGamesForWinRate = 20;
 
   final String title;
   final Loadout loadout;
 
-  String _rates(LoadoutOption option) =>
-      '${_share(option.games, loadout.games)} das partidas · '
-      '${(option.winRate * 100).round()}% de vitória';
+  /// Partidas da build; a coleta só tem os feitiços e os itens iniciais de
+  /// uma parte delas (começou a guardá-los depois).
+  final int buildGames;
+
+  String _rates(LoadoutOption option) => [
+    '${_share(option.games, loadout.games)} das partidas',
+    if (option.games >= _minGamesForWinRate)
+      '${(option.winRate * 100).round()}% de vitória',
+  ].join(' · ');
 
   @override
   Widget build(BuildContext context) {
@@ -247,6 +277,11 @@ class _LoadoutSection extends StatelessWidget {
               LoadoutIcons(option: option, size: 24),
               Flexible(child: Text(_rates(option), style: text.labelSmall)),
             ],
+          ),
+        if (loadout.games < buildGames)
+          Text(
+            'Dado de ${loadout.games} das $buildGames partidas da build.',
+            style: text.labelSmall,
           ),
       ],
     );

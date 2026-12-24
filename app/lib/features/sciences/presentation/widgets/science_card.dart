@@ -247,6 +247,20 @@ class ScienceRates extends StatelessWidget {
 
   final ScienceBuild science;
 
+  /// De quantas partidas vem a taxa de vitória.
+  static String sampleOf(ScienceBuild science) =>
+      switch (science.winRateBasis) {
+        WinRateBasis.build => '${science.games} partidas com esta build',
+        WinRateBasis.specialist =>
+          '${science.games} partidas de especialistas nesta build',
+        WinRateBasis.style =>
+          '${science.games} partidas deste estilo, somando as ordens de compra',
+        WinRateBasis.champion =>
+          '*Do campeão (${science.games} partidas): a build ainda tem poucas',
+        WinRateBasis.video => 'Taxa informada no vídeo',
+        WinRateBasis.none => 'Sem partidas com esta build ainda',
+      };
+
   static String _percent(double value) =>
       '${(value * 100).toStringAsFixed(1).replaceAll('.', ',')}%';
 
@@ -274,19 +288,7 @@ class ScienceRates extends StatelessWidget {
           science.winRateBasis == WinRateBasis.none
               ? '—'
               : _percent(science.winRate),
-          hint: switch (science.winRateBasis) {
-            WinRateBasis.build => '${science.games} partidas com esta build',
-            WinRateBasis.specialist =>
-              '${science.games} partidas de especialistas nesta build',
-            WinRateBasis.style =>
-              '${science.games} partidas deste estilo, somando as ordens de '
-                  'compra',
-            WinRateBasis.champion =>
-              '*Do campeão (${science.games} partidas): a build ainda tem '
-                  'poucas',
-            WinRateBasis.video => 'Taxa informada no vídeo',
-            WinRateBasis.none => 'Sem partidas com esta build ainda',
-          },
+          hint: sampleOf(science),
         ),
         stat('Pick rate', _percent(science.pickRate)),
         stat('Ban rate', _percent(science.banRate)),
